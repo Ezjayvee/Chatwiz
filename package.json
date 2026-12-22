@@ -1,0 +1,56 @@
+{
+  "name": "chatwiz",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"tsx watch apps/api/src/server.ts\" \"next dev apps/web -H 127.0.0.1\"",
+    "build": "next build apps/web",
+    "start": "concurrently -k \"tsx apps/api/src/server.ts\" \"next start apps/web -H 127.0.0.1\"",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "db:local": "node scripts/local-postgres.mjs",
+    "org:bootstrap": "tsx scripts/bootstrap-organization.ts",
+    "test": "tsx --test apps/api/tests/*.test.ts",
+    "test:integration": "tsx --test apps/api/tests/auth.integration.ts",
+    "db:backup": "node scripts/backup.mjs backup",
+    "db:restore": "node scripts/backup.mjs restore",
+    "backup:daily": "node scripts/backup.mjs daily",
+    "test:backup": "node scripts/test-backup.mjs",
+    "test:load": "node scripts/test-load.mjs",
+    "test:vercel": "node --import tsx scripts/test-vercel.mjs",
+    "test:workspace": "node scripts/test-workspace.mjs",
+    "typecheck": "tsc --noEmit",
+    "check:vercel": "node scripts/check-vercel.mjs"
+  },
+  "prisma": {
+    "schema": "packages/database/prisma/schema.prisma"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-postgis": "^0.3.3",
+    "@electric-sql/pglite-socket": "^0.3.3",
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/cookie-parser": "^1.4.9",
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.0.0",
+    "@types/nodemailer": "^7.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "concurrently": "^9.2.0",
+    "prisma": "6.19.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.0"
+  },
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "overrides": {
+    "postcss": "8.5.34",
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.0",
+      "effect": "^3.22.1"
+    }
+  }
+}

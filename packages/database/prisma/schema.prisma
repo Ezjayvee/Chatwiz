@@ -1,0 +1,635 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  MEMBER
+  ADMIN
+}
+
+enum AccountStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum TokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+}
+
+enum Visibility {
+  PUBLIC
+  MEMBERS
+  PRIVATE
+}
+
+enum DataRequestKind {
+  ACCESS
+  CORRECTION
+  EXPORT
+}
+
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  email           String        @unique
+  handle          String        @unique
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  role            Role          @default(MEMBER)
+  status          AccountStatus @default(ACTIVE)
+  createdAt       DateTime      @default(now())
+  profile         Profile?
+  privacy         PrivacySettings?
+  sessions        Session[]
+  tokens          AuthToken[]
+  privacyEvents   PrivacyEvent[]
+  dataRequests    DataRequest[]
+  organizations   OrgMembership[]
+  threads         Thread[]
+  replies         Reply[]
+  reactions       Reaction[]
+  media           ThreadImage[]
+  memberships     Membership[]
+  invitations     Invitation[] @relation("Invitee")
+  sentInvitations Invitation[] @relation("Inviter")
+  joinRequests    JoinRequest[]
+  firstChats      Conversation[] @relation("FirstParticipant")
+  secondChats     Conversation[] @relation("SecondParticipant")
+  messages        Message[]
+  blocks          Block[] @relation("Blocker")
+  blockedBy       Block[] @relation("Blocked")
+  suspensionEnds  DateTime?
+  @@map("users")
+}
+
+enum OrgMembershipStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Organization {
+  id          String          @id @default(uuid()) @db.Uuid
+  name        String
+  slug        String          @unique
+  createdAt   DateTime        @default(now())
+  memberships OrgMembership[]
+  invitations OrgInvitation[]
+  audit       OrgAuditEvent[]
+  posts       OrgPost[]
+  chats       OrgChat[]
+  events      OrgEvent[]
+}
+
+model OrgMembership {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String              @db.Uuid
+  user           User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           Role                @default(MEMBER)
+  status         OrgMembershipStatus @default(ACTIVE)
+  createdAt      DateTime            @default(now())
+  posts          OrgPost[]
+  comments       OrgComment[]
+  reactions      OrgReaction[]
+  attachments    OrgAttachment[]
+  chats          OrgChatParticipant[]
+  sentMessages   OrgChatMessage[]
+  createdChats   OrgChat[]
+  location       OrgLocation?
+  rsvps          OrgRsvp[]
+  noticesReadAt  DateTime?
+  @@unique([organizationId, userId])
+  @@unique([organizationId, id])
+  @@index([userId, status])
+  @@index([organizationId, createdAt, id])
+}
+
+model OrgLocation {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  memberId       String        @unique @db.Uuid
+  member         OrgMembership @relation(fields: [organizationId, memberId], references: [organizationId, id], onDelete: Cascade)
+  grantedAt      DateTime      @default(now())
+  capturedAt     DateTime
+  latitude       Float
+  longitude      Float
+  accuracy       Float
+  @@unique([organizationId, memberId])
+  @@index([capturedAt])
+}
+
+model RateBucket {
+  key       String   @id
+  hits      Int
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model OrgChat {
+  official       Boolean              @default(false)
+  id             String               @id @default(uuid()) @db.Uuid
+  organizationId String               @db.Uuid
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  directKey      String?
+  name           String?
+  creatorId      String?              @db.Uuid
+  creator        OrgMembership?       @relation(fields: [creatorId], references: [id], onDelete: SetNull)
+  participants   OrgChatParticipant[]
+  messages       OrgChatMessage[]
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  @@unique([organizationId, directKey])
+  @@unique([organizationId, id])
+  @@index([organizationId, updatedAt, id])
+  @@index([creatorId])
+}
+
+model OrgChatParticipant {
+  deliveredAt    DateTime?
+  readAt         DateTime?
+  typingUntil    DateTime?
+  organizationId String        @db.Uuid
+  chatId         String        @db.Uuid
+  memberId       String        @db.Uuid
+  chat           OrgChat       @relation(fields: [organizationId, chatId], references: [organizationId, id], onDelete: Cascade)
+  member         OrgMembership @relation(fields: [organizationId, memberId], references: [organizationId, id], onDelete: Cascade)
+  joinedAt       DateTime      @default(now())
+  @@id([chatId, memberId])
+  @@index([organizationId, memberId, chatId])
+}
+
+model OrgChatMessage {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  chatId         String        @db.Uuid
+  senderId       String        @db.Uuid
+  chat           OrgChat       @relation(fields: [organizationId, chatId], references: [organizationId, id], onDelete: Cascade)
+  sender         OrgMembership @relation(fields: [organizationId, senderId], references: [organizationId, id], onDelete: Cascade)
+  clientId       String        @db.Uuid
+  body           String
+  createdAt      DateTime      @default(now())
+  @@unique([chatId, senderId, clientId])
+  @@index([organizationId, senderId])
+  @@index([chatId, createdAt, id])
+}
+
+model OrgInvitation {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  recipientEmail String
+  tokenHash      String       @unique
+  role           Role         @default(MEMBER)
+  createdAt      DateTime     @default(now())
+  expiresAt      DateTime
+  redeemedAt     DateTime?
+  revokedAt      DateTime?
+  @@index([organizationId, createdAt, id])
+}
+
+model OrgAuditEvent {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorId        String?      @db.Uuid
+  targetId       String       @db.Uuid
+  action         String
+  reason         String?
+  createdAt      DateTime     @default(now())
+  @@index([organizationId, createdAt, id])
+}
+
+model OrgEvent {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title          String
+  description    String
+  venue          String
+  venueLat       Float?
+  venueLng       Float?
+  startsAt       DateTime
+  cancelledAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  rsvps          OrgRsvp[]
+  notices        OrgNotice[]
+  @@unique([organizationId, id])
+  @@index([organizationId, startsAt, id])
+}
+
+enum Attendance {
+  GOING
+  MAYBE
+  NOT_GOING
+}
+
+model OrgRsvp {
+  organizationId String        @db.Uuid
+  eventId        String        @db.Uuid
+  memberId       String        @db.Uuid
+  event          OrgEvent      @relation(fields: [organizationId, eventId], references: [organizationId, id], onDelete: Cascade)
+  member         OrgMembership @relation(fields: [organizationId, memberId], references: [organizationId, id], onDelete: Cascade)
+  answer         Attendance
+  updatedAt      DateTime      @updatedAt
+  @@id([eventId, memberId])
+  @@index([organizationId, memberId])
+}
+
+model OrgNotice {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @db.Uuid
+  eventId        String?   @db.Uuid
+  postId         String?   @db.Uuid
+  event          OrgEvent? @relation(fields: [organizationId, eventId], references: [organizationId, id], onDelete: Cascade)
+  post           OrgPost?  @relation(fields: [organizationId, postId], references: [organizationId, id], onDelete: Cascade)
+  kind           String
+  createdAt      DateTime  @default(now())
+  @@index([organizationId, createdAt, id])
+  @@index([organizationId, eventId])
+  @@index([organizationId, postId])
+}
+
+model OrgPost {
+  pinned         Boolean       @default(false)
+  notices        OrgNotice[]
+  announcement   Boolean       @default(false)
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String       @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  authorId       String        @db.Uuid
+  author         OrgMembership @relation(fields: [organizationId, authorId], references: [organizationId, id], onDelete: Cascade)
+  title          String
+  body           String
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  comments       OrgComment[]
+  reactions      OrgReaction[]
+  attachments    OrgAttachment[]
+  @@unique([organizationId, id])
+  @@index([organizationId, createdAt, id])
+  @@index([organizationId, authorId])
+  @@index([organizationId, announcement, pinned, createdAt, id])
+}
+
+model OrgComment {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  postId         String        @db.Uuid
+  post           OrgPost       @relation(fields: [organizationId, postId], references: [organizationId, id], onDelete: Cascade)
+  authorId       String        @db.Uuid
+  author         OrgMembership @relation(fields: [organizationId, authorId], references: [organizationId, id], onDelete: Cascade)
+  body           String
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  reactions      OrgReaction[]
+  @@unique([organizationId, id])
+  @@index([organizationId, postId, createdAt, id])
+  @@index([organizationId, authorId])
+}
+
+model OrgReaction {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  memberId       String         @db.Uuid
+  member         OrgMembership  @relation(fields: [organizationId, memberId], references: [organizationId, id], onDelete: Cascade)
+  postId         String?        @db.Uuid
+  post           OrgPost?       @relation(fields: [organizationId, postId], references: [organizationId, id], onDelete: Cascade)
+  commentId      String?        @db.Uuid
+  comment        OrgComment?    @relation(fields: [organizationId, commentId], references: [organizationId, id], onDelete: Cascade)
+  kind           ReactionKind
+  @@unique([memberId, postId])
+  @@unique([memberId, commentId])
+  @@index([organizationId, memberId])
+  @@index([organizationId, postId])
+  @@index([organizationId, commentId])
+}
+
+model OrgAttachment {
+  id             String        @id @default(uuid()) @db.Uuid
+  organizationId String        @db.Uuid
+  uploaderId     String        @db.Uuid
+  uploader       OrgMembership @relation(fields: [organizationId, uploaderId], references: [organizationId, id], onDelete: Cascade)
+  postId         String?       @db.Uuid
+  post           OrgPost?      @relation(fields: [organizationId, postId], references: [organizationId, id], onDelete: Cascade)
+  name           String
+  mediaType      String
+  byteLength     Int
+  data           Bytes
+  createdAt      DateTime      @default(now())
+  @@index([organizationId, uploaderId, postId])
+  @@index([organizationId, postId])
+  @@index([postId, createdAt])
+}
+
+model Thread {
+  id        String       @id @default(uuid()) @db.Uuid
+  authorId  String       @db.Uuid
+  author    User         @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  groupId   String?      @db.Uuid
+  group     Community?   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  hidden    Boolean      @default(false)
+  replies   Reply[]
+  reactions Reaction[]
+  images    ThreadImage[]
+  area      ThreadArea?
+  @@index([groupId, createdAt, id])
+  @@index([authorId])
+}
+
+model Reply {
+  id        String     @id @default(uuid()) @db.Uuid
+  threadId  String     @db.Uuid
+  thread    Thread     @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  authorId  String     @db.Uuid
+  author    User       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body      String
+  hidden    Boolean    @default(false)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  reactions Reaction[]
+  @@index([threadId, createdAt, id])
+  @@index([authorId])
+}
+
+enum ReactionKind {
+  LIKE
+  SUPPORT
+  CELEBRATE
+}
+
+model Reaction {
+  id       String       @id @default(uuid()) @db.Uuid
+  userId   String       @db.Uuid
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  threadId String?      @db.Uuid
+  thread   Thread?      @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  replyId  String?      @db.Uuid
+  reply    Reply?       @relation(fields: [replyId], references: [id], onDelete: Cascade)
+  kind     ReactionKind
+  @@unique([userId, threadId])
+  @@unique([userId, replyId])
+  @@index([threadId])
+  @@index([replyId])
+}
+
+model ThreadImage {
+  id        String   @id @default(uuid()) @db.Uuid
+  ownerId   String   @db.Uuid
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  threadId  String?  @db.Uuid
+  thread    Thread?  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  data      Bytes
+  createdAt DateTime @default(now())
+  @@index([threadId])
+  @@index([ownerId, createdAt])
+}
+
+enum GroupVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum MembershipRole {
+  OWNER
+  MODERATOR
+  MEMBER
+}
+
+enum Decision {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+model Community {
+  id          String          @id @default(uuid()) @db.Uuid
+  slug        String          @unique
+  name        String
+  description String
+  visibility  GroupVisibility
+  hidden      Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  threads     Thread[]
+  memberships Membership[]
+  invitations Invitation[]
+  requests    JoinRequest[]
+}
+
+model Membership {
+  groupId   String         @db.Uuid
+  group     Community      @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String         @db.Uuid
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      MembershipRole @default(MEMBER)
+  createdAt DateTime       @default(now())
+  @@id([groupId, userId])
+  @@index([userId])
+}
+
+model Invitation {
+  id        String    @id @default(uuid()) @db.Uuid
+  groupId   String    @db.Uuid
+  group     Community @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String    @db.Uuid
+  user      User      @relation("Invitee", fields: [userId], references: [id], onDelete: Cascade)
+  inviterId String    @db.Uuid
+  inviter   User      @relation("Inviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  state     Decision  @default(PENDING)
+  expiresAt DateTime
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model JoinRequest {
+  id        String     @id @default(uuid()) @db.Uuid
+  groupId   String     @db.Uuid
+  group     Community  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String     @db.Uuid
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  state     Decision   @default(PENDING)
+  createdAt DateTime   @default(now())
+  @@unique([groupId, userId])
+  @@index([groupId, state])
+}
+
+model Conversation {
+  id        String    @id @default(uuid()) @db.Uuid
+  firstId   String    @db.Uuid
+  first     User      @relation("FirstParticipant", fields: [firstId], references: [id], onDelete: Cascade)
+  secondId  String    @db.Uuid
+  second    User      @relation("SecondParticipant", fields: [secondId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+  messages  Message[]
+  @@unique([firstId, secondId])
+  @@index([secondId])
+}
+
+model Message {
+  id             String       @id @default(uuid()) @db.Uuid
+  conversationId String       @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String       @db.Uuid
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  clientId       String       @db.Uuid
+  body           String
+  createdAt      DateTime     @default(now())
+  @@unique([conversationId, senderId, clientId])
+  @@index([conversationId, createdAt, id])
+  @@index([senderId])
+}
+
+model Block {
+  blockerId String @db.Uuid
+  blocker   User   @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedId String @db.Uuid
+  blocked   User   @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+  @@id([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model ThreadArea {
+  threadId String @id @db.Uuid
+  thread   Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  latCell  Int
+  lonCell  Int
+  label    String
+}
+
+enum ReportTarget {
+  USER
+  THREAD
+  REPLY
+  GROUP
+  MESSAGE
+}
+
+enum ReportStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+model Report {
+  id         String           @id @default(uuid()) @db.Uuid
+  reporterId String           @db.Uuid
+  target     ReportTarget
+  targetId   String           @db.Uuid
+  reason     String
+  status     ReportStatus     @default(OPEN)
+  createdAt  DateTime         @default(now())
+  evidence   MessageEvidence?
+  @@unique([reporterId, target, targetId])
+  @@index([status, createdAt, id])
+}
+
+model MessageEvidence {
+  reportId  String   @id @db.Uuid
+  report    Report   @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  senderId  String   @db.Uuid
+  body      String
+  sentAt    DateTime
+  expiresAt DateTime
+  @@index([expiresAt])
+  @@index([senderId])
+}
+
+model AuditEntry {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String   @db.Uuid
+  targetId  String?  @db.Uuid
+  action    String
+  reason    String
+  createdAt DateTime @default(now())
+  @@index([createdAt, id])
+}
+
+model ModerationAction {
+  id        String   @id @default(uuid()) @db.Uuid
+  actorId   String   @db.Uuid
+  targetId  String   @db.Uuid
+  target    ReportTarget
+  action    String
+  reason    String
+  createdAt DateTime @default(now())
+  @@index([target, targetId, createdAt])
+}
+
+model Profile {
+  userId      String @id @db.Uuid
+  user        User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  displayName String
+  bio         String @default("")
+  contact     String @default("")
+  avatar      Bytes?
+  @@map("profiles")
+}
+
+model PrivacySettings {
+  userId         String     @id @db.Uuid
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  visibility     Visibility @default(MEMBERS)
+  allowMessages  Boolean    @default(true)
+  locationOptIn  Boolean    @default(false)
+  @@map("privacy_settings")
+}
+
+model Session {
+  lastSeenAt DateTime?
+  hash      String   @id
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model AuthToken {
+  hash      String       @id
+  userId    String       @db.Uuid
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   TokenPurpose
+  expiresAt DateTime
+  @@unique([userId, purpose])
+  @@index([expiresAt])
+  @@map("auth_tokens")
+}
+
+model PrivacyEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   String
+  version   String
+  granted   Boolean
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+  @@map("privacy_events")
+}
+
+model DataRequest {
+  organizationId String? @db.Uuid
+  id        String          @id @default(uuid()) @db.Uuid
+  userId    String          @db.Uuid
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      DataRequestKind
+  details   String          @default("")
+  status    String          @default("PENDING")
+  createdAt DateTime        @default(now())
+  @@index([userId, createdAt])
+  @@index([organizationId, createdAt, id])
+  @@map("data_requests")
+}

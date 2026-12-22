@@ -1,0 +1,13 @@
+services:
+  postgres:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_USER: chatwiz
+      POSTGRES_PASSWORD: chatwiz
+      POSTGRES_DB: chatwiz
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+volumes:
+  postgres_data:

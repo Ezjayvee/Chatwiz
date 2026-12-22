@@ -1,0 +1,16 @@
+node_modules/
+.next/
+.env*
+!.env.example
+next-env.d.ts
+*.tsbuildinfo
+.local-postgres/
+
+.backups/
+*.cwdb
+*.cwdb.partial
+.local-validation/
+
+.vercel/
+release/
+*.log

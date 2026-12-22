@@ -1,0 +1,88 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import { workspaceSocket } from "./updates";
+
+type Peer = {
+  handle: string; online: boolean; typingMs: number;
+  joinedAt: string; deliveredAt: string | null; readAt: string | null;
+};
+
+export function useChatActivity(chatId: string, incoming?: string) {
+  const path = "/conversations/" + chatId + "/activity";
+  const [peers, setPeers] = useState<Peer[]>([]);
+  const [typing, setTyping] = useState<string[]>([]);
+  const lastTyped = useRef(0);
+  const target = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const socket = workspaceSocket();
+    let sequence = 0;
+    let expiry: number | undefined;
+    async function refresh() {
+      if (document.hidden) return;
+      const version = ++sequence;
+      const data = await api<Peer[]>(path).catch(() => []);
+      if (version !== sequence) return;
+      setPeers(data);
+      window.clearTimeout(expiry);
+      const start = Date.now();
+      function update() {
+        const elapsed = Date.now() - start;
+        const active = data.filter(peer => peer.typingMs > elapsed);
+        setTyping(active.map(peer => "@" + peer.handle));
+        if (active.length) expiry = window.setTimeout(update, Math.min(...active.map(peer => peer.typingMs)) - elapsed);
+      }
+      update();
+    }
+    function changed(event: { conversationId: string }) {
+      if (event.conversationId === chatId) void refresh();
+    }
+    socket.on("chat:activity", changed);
+    socket.on("connect", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 30_000);
+    void refresh();
+    return () => {
+      sequence++;
+      window.clearTimeout(expiry);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      socket.off("chat:activity", changed).off("connect", refresh);
+    };
+  }, [path, chatId]);
+
+  useEffect(() => {
+    if (!incoming || !target.current) return;
+    let visible = false, done = false, pending = false;
+    const acknowledge = (read: boolean) => api(path, "PUT", { messageId: incoming, read });
+    function check() {
+      if (pending || done || !visible || document.hidden || !document.hasFocus()) return;
+      pending = true;
+      void acknowledge(true).then(() => { done = true; }).catch(() => { pending = false; });
+    }
+    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; check(); });
+    observer.observe(target.current);
+    void acknowledge(false).catch(() => {});
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [path, incoming]);
+
+  function signal(active: boolean) {
+    if (active ? Date.now() - lastTyped.current < 2500 : !lastTyped.current) return;
+    lastTyped.current = active ? Date.now() : 0;
+    void api(path, "PUT", { typing: active }).catch(() => {});
+  }
+  function receipt(sent: string) {
+    const recipients = peers.filter(peer => peer.joinedAt <= sent);
+    const read = recipients.filter(peer => peer.readAt && peer.readAt >= sent).length;
+    const delivered = recipients.filter(peer => peer.deliveredAt && peer.deliveredAt >= sent).length;
+    if (recipients.length > 1) return "Sent · Delivered " + delivered + " · Read " + read;
+    return read ? "Read" : delivered ? "Delivered" : "Sent";
+  }
+  return { target, signal, receipt, typing, online: peers.filter(peer => peer.online).length };
+}
