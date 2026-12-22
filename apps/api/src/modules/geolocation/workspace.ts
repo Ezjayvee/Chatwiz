@@ -20,7 +20,7 @@ const grant = point.extend({ memberId: z.uuid(), consent: z.literal(true), versi
 const update = point.extend({ shareId: z.uuid() }).strict();
 const statusFields = { id: true, grantedAt: true, capturedAt: true };
 const status = (share: { id: string; grantedAt: Date; capturedAt: Date } | null) => ({
-  retentionHours, version, share: share && { ...share, expiresAt: new Date(share.capturedAt.getTime() + retentionMs) }
+  serverTime: Date.now(), retentionHours, version, share: share && { ...share, expiresAt: new Date(share.capturedAt.getTime() + retentionMs) }
 });
 
 export function createLocationRouter(db: PrismaClient, origin: string) {
@@ -96,7 +96,7 @@ export function createLocationRouter(db: PrismaClient, origin: string) {
       return rows.map(({ member, ...fix }) => ({ ...fix, handle: member.user.handle,
         name: member.user.profile?.displayName ?? member.user.handle, expiresAt: new Date(fix.capturedAt.getTime() + retentionMs) }));
     });
-    res.json({ items });
+    res.json({ items, serverTime: Date.now() });
   });
   return router;
 }

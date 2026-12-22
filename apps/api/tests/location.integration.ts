@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
+import { locationClock } from "../../web/lib/location-time";
 import { expireLocations } from "../src/modules/geolocation/retention";
 import type { Call } from "./workspace.integration";
 
@@ -10,7 +11,10 @@ export async function checkLocation(db: PrismaClient, call: Call, admin: Member,
   const path = "/me/location";
   const memberId = alice.memberId;
   await db.privacySettings.update({ where: { userId: alice.id }, data: { locationOptIn: true } });
+  const before = Date.now();
   const status = await (await call(alice.cookie, path)).json();
+  assert.ok(status.serverTime >= before && status.serverTime <= Date.now());
+  const clock = locationClock(status.serverTime);
   assert.equal(status.share, null);
   const point = { latitude: 14.12345, longitude: 121.45, accuracy: 12, capturedAt: new Date(Date.now() - 5000).toISOString() };
   const start = { ...point, memberId, consent: true, version: status.version };
@@ -21,16 +25,25 @@ export async function checkLocation(db: PrismaClient, call: Call, admin: Member,
   await call(alice.cookie, path, "POST", { ...start, memberId: bob.memberId }, 403);
   await call(alice.cookie, path, "POST", { ...start, latitude: 91 }, 400);
   await call(alice.cookie, path, "POST", { ...start, capturedAt: new Date(0).toISOString() }, 400);
-  const result = await (await call(alice.cookie, path, "POST", start, 201)).json();
+  const fastDevice = Date.now() + 65_000;
+  await call(alice.cookie, path, "POST", { ...start, capturedAt: new Date(fastDevice).toISOString() }, 400);
+  const capturedAt = clock.capturedAt(fastDevice - 5000, fastDevice);
+  assert.ok(Date.parse(capturedAt) <= Date.now() - 4900);
+  const result = await (await call(alice.cookie, path, "POST", { ...start, capturedAt }, 201)).json();
+  assert.equal(result.share.capturedAt, capturedAt);
+  assert.ok(result.serverTime >= status.serverTime);
   assert.ok(result.share.grantedAt);
   assert.equal((await (await call(bob.cookie, path)).json()).share, null);
-  const fix = { ...point, latitude: 14.21, capturedAt: new Date().toISOString(), shareId: result.share.id };
+  const slowDevice = Date.now() - 600_000;
+  const fix = { ...point, latitude: 14.21, capturedAt: locationClock(result.serverTime).capturedAt(slowDevice, slowDevice), shareId: result.share.id };
+  await call(alice.cookie, path, "PUT", { ...fix, capturedAt: new Date(slowDevice).toISOString() }, 400);
   await call(bob.cookie, path, "PUT", fix, 409);
   await call(alice.cookie, path, "PUT", fix);
   await call(alice.cookie, path, "PUT", { ...point, shareId: fix.shareId }, 409);
   const response = await call(admin.cookie, map, "POST");
   assert.equal(response.headers.get("cache-control"), "no-store");
-  const { items } = await response.json();
+  const { items, serverTime } = await response.json();
+  assert.ok(serverTime >= result.serverTime && serverTime <= Date.now());
   assert.equal(items.length, 1);
   assert.equal(items[0].latitude, fix.latitude);
   assert.equal(items[0].name, "alice");

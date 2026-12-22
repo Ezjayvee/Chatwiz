@@ -2,14 +2,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { locationClock } from "../lib/location-time";
 import { api } from "../lib/api";
 import { displayDate, type Viewer } from "../lib/community";
 
-type Status = {
+type StatusResponse = {
+  serverTime: number;
   retentionHours: number;
   version: string;
   share: { id: string; capturedAt: string; grantedAt: string; expiresAt: string } | null;
 };
+type Status = StatusResponse & { clock: ReturnType<typeof locationClock> };
 type Controls = {
   viewer?: Viewer | null; status?: Status; busy: boolean; error: string; updatingHere: boolean;
   start: () => void; stop: () => void; refresh: () => void;
@@ -20,7 +23,13 @@ const key = "chatwiz.activeLocationShare";
 const interval = 300_000;
 export const useLocationSharing = () => useContext(Context)!;
 
-async function capture() {
+async function requestStatus(method = "GET", body?: unknown): Promise<Status> {
+  const result = await api<StatusResponse>(endpoint, method, body);
+  if (!Number.isFinite(result.serverTime)) throw new Error("Unable to confirm location time. Please refresh.");
+  return { ...result, clock: locationClock(result.serverTime) };
+}
+
+async function capture(clock: Status["clock"]) {
   if (!navigator.geolocation) throw new Error("Location requires a supported browser and a secure connection.");
   const position = await new Promise<GeolocationPosition>((resolve, reject) =>
     navigator.geolocation.getCurrentPosition(resolve, error => reject(new Error(error.code === 1
@@ -28,7 +37,7 @@ async function capture() {
       : "Unable to get a position. Check your device and try again.")),
     { maximumAge: 0, timeout: 15_000, enableHighAccuracy: true }));
   const { latitude, longitude, accuracy } = position.coords;
-  return { latitude, longitude, accuracy, capturedAt: new Date(position.timestamp).toISOString() };
+  return { latitude, longitude, accuracy, capturedAt: clock.capturedAt(position.timestamp) };
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
@@ -41,7 +50,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   const revision = useRef(0);
   const pending = useRef(false);
   const tracking = useRef(false);
-  const lastAttempt = useRef(0);
+  const lastAttempt = useRef(-Infinity);
 
   const sync = useCallback(async () => {
     if (pending.current || document.hidden) return;
@@ -56,7 +65,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         sessionStorage.removeItem(key);
         return;
       }
-      const current = await api<Status>(endpoint);
+      const current = await requestStatus();
       if (request !== revision.current) return;
       setError(previous => previous.startsWith("Could not confirm") ? "" : previous);
       setStatus(current);
@@ -76,13 +85,13 @@ export function LocationProvider({ children }: { children: ReactNode }) {
 
   const share = status?.share;
   const refresh = useCallback(async () => {
-    if (!share || !updatingHere || document.hidden || pending.current || tracking.current) return;
+    if (!status || !share || !updatingHere || document.hidden || pending.current || tracking.current) return;
     tracking.current = true;
-    lastAttempt.current = Date.now();
+    lastAttempt.current = performance.now();
     try {
-      const fix = await capture();
+      const fix = await capture(status.clock);
       if (document.hidden || sessionStorage.getItem(key) !== share.id) return;
-      const next = await api<Status>(endpoint, "PUT", { ...fix, shareId: share.id });
+      const next = await requestStatus("PUT", { ...fix, shareId: share.id });
       if (sessionStorage.getItem(key) === share.id) { setStatus(next); setError(""); }
     } catch (failure) {
       if (sessionStorage.getItem(key) === share.id) {
@@ -90,17 +99,18 @@ export function LocationProvider({ children }: { children: ReactNode }) {
         void sync();
       }
     } finally { tracking.current = false; }
-  }, [share, updatingHere, sync]);
+  }, [status, share, updatingHere, sync]);
 
   useEffect(() => {
-    if (!share || !updatingHere) return;
+    if (!status || !share || !updatingHere) return;
     const tick = () => {
-      if (Date.now() - Math.max(Date.parse(share.capturedAt), lastAttempt.current) >= interval) void refresh();
+      if (status.clock.now() - Date.parse(share.capturedAt) >= interval &&
+          performance.now() - lastAttempt.current >= interval) void refresh();
     };
     const timer = window.setInterval(tick, 10_000);
     document.addEventListener("visibilitychange", tick);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
-  }, [share, updatingHere, refresh]);
+  }, [status, share, updatingHere, refresh]);
 
   async function change(enabled: boolean) {
     if (!viewer || !status || pending.current) return;
@@ -110,9 +120,9 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     setError("");
     try {
       if (enabled) {
-        const fix = await capture();
+        const fix = await capture(status.clock);
         if (document.hidden) throw new Error("Reopen Location to start sharing.");
-        const next = await api<Status>(endpoint, "POST", {
+        const next = await requestStatus("POST", {
           ...fix, memberId: viewer.memberId, consent: true, version: status.version
         });
         setStatus(next);
@@ -121,7 +131,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
       } else {
         sessionStorage.removeItem(key);
         setUpdating(false);
-        setStatus(await api<Status>(endpoint, "DELETE"));
+        setStatus(await requestStatus("DELETE"));
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Location request failed.");

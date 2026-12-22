@@ -24,10 +24,10 @@ export default function AdminMap() {
       const current = ++sequence;
       if (document.hidden) { setPoints([]); setUpdated(""); return; }
       try {
-        const result = await api<{ items: Position[] }>("/admin/location-map", "POST");
+        const result = await api<{ items: Position[]; serverTime: number }>("/admin/location-map", "POST");
         if (current !== sequence) return;
-        setPoints(result.items.filter(item => Date.parse(item.expiresAt) > Date.now()));
-        setUpdated(new Date().toISOString());
+        setPoints(result.items.filter(item => Date.parse(item.expiresAt) > result.serverTime));
+        setUpdated(new Date(result.serverTime).toISOString());
         setError("");
       } catch (error) {
         if (current !== sequence) return;
