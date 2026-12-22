@@ -14,7 +14,7 @@ Use the extracted project root containing `vercel.json`. Keep the repository pri
 | --- | --- |
 | APP_ORIGIN | Exact public HTTPS origin, including the domain, without a trailing slash. Redirect alternate hostnames to it. |
 | ORG_SLUG | Existing workspace slug, currently `chatwiz`. |
-| DATABASE_URL | Supabase transaction pooler for requests, port 6543 with `?pgbouncer=true&connection_limit=2&pool_timeout=10&sslmode=require`. Tune against your connection budget. |
+| DATABASE_URL | Supabase transaction pooler for requests, port 6543 with `?pgbouncer=true&connection_limit=2&pool_timeout=10&sslmode=require`. For shared Supabase pooler URLs on Vercel the API selects port 6543 and caps Prisma at two connections per instance. Set `connection_limit=1` for a tighter cap. |
 | DIRECT_URL | Same database through the session pooler on port 5432 with `?sslmode=require`. Used by migrations and one LISTEN connection for each backend instance with connected sockets. |
 | SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM | Real sending provider, verified sender, TLS on port 465 or STARTTLS on 587. Sandbox email stays in a test inbox. |
 | DEV_EMAIL_LOG | `false` |

@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { PrismaClient } from "@prisma/client";
+import { runtimeDatabaseOptions } from "./database";
 import { createAuthRouter } from "./modules/auth/router";
 import { createMessagesRouter } from "./modules/messages/router";
 import { createOrganizationsRouter } from "./modules/organizations/router";
@@ -16,7 +17,7 @@ import { createEventsRouter } from "./modules/events/router";
 import { createLocationRouter } from "./modules/geolocation/workspace";
 import { ZodError } from "zod";
 
-const db = new PrismaClient();
+const db = new PrismaClient(runtimeDatabaseOptions());
 const origin = new URL(process.env.APP_ORIGIN ?? "http://localhost:3000").origin;
 if ((process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production") && !origin.startsWith("https://")) {
   throw new Error("Production requires an HTTPS APP_ORIGIN.");
