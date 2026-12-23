@@ -55,20 +55,38 @@ export function useChatActivity(chatId: string, incoming?: string) {
 
   useEffect(() => {
     if (!incoming || !target.current) return;
-    let visible = false, done = false, pending = false;
-    const acknowledge = (read: boolean) => api(path, "PUT", { messageId: incoming, read });
-    function check() {
-      if (pending || done || !visible || document.hidden || !document.hasFocus()) return;
+    let visible = false, delivered = false, done = false, pending = false;
+    let retry: number | undefined;
+    async function check() {
+      if (pending || done || document.hidden) return;
+      const read = visible && document.hasFocus();
+      if (delivered && !read) return;
+      window.clearTimeout(retry);
       pending = true;
-      void acknowledge(true).then(() => { done = true; reloadUnread(); }).catch(() => { pending = false; });
+      try {
+        await api(path, "PUT", { messageId: incoming, read });
+        if (done) return;
+        delivered = true;
+        if (read) {
+          done = true;
+          reloadUnread();
+        }
+      } catch {
+        if (!done) retry = window.setTimeout(check, 15_000);
+      } finally {
+        pending = false;
+      }
+      // The message may have become visible while its delivery receipt was in flight.
+      if (delivered && !read) void check();
     }
-    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; check(); });
+    const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; void check(); });
     observer.observe(target.current);
-    void acknowledge(false).catch(() => {});
     window.addEventListener("online", check);
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
     return () => {
+      done = true;
+      window.clearTimeout(retry);
       observer.disconnect();
       window.removeEventListener("online", check);
       window.removeEventListener("focus", check);

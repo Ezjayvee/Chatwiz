@@ -18,10 +18,12 @@ export function MessageInbox({ children }: { children: ReactNode }) {
     function resume() { if (!document.hidden) reload(); }
     socket.on("message:created", reload);
     socket.on("chat:changed", reload);
+    window.addEventListener("focus", resume);
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
     return () => {
       socket.off("message:created", reload).off("chat:changed", reload);
+      window.removeEventListener("focus", resume);
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
     };

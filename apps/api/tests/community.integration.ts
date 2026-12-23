@@ -151,4 +151,25 @@ export async function checkChat(call: Call, path: string, socket: Socket, admin:
   await call(returned, activity, "PUT", { messageId: latest.id, read: true }, 204);
   assert.deepEqual((await inbox(returned)).byChat, { [group.id]: 1 });
   assert.equal((await (await call(returned, dm)).json()).items.length, 3);
+
+  // A member's reply remains available through HTTP even if the admin misses the socket event.
+  const adminChat = await (await call(admin, base, "POST", { handle: alice.handle }, 201)).json();
+  const adminThread = base + "/" + adminChat.id;
+  const adminMessages = adminThread + "/messages";
+  const memberView = await (await call(alice.cookie, base + "?chatId=" + adminChat.id)).json();
+  assert.equal(memberView.items[0].canPost, true);
+  await call(admin, adminMessages, "POST", { clientId: randomUUID(), body: "Checking in" }, 201);
+  const reply = { clientId: randomUUID(), body: "Member reply" };
+  const sent = await (await call(alice.cookie, adminMessages, "POST", reply, 201)).json();
+  assert.equal((await (await call(alice.cookie, adminMessages, "POST", reply)).json()).id, sent.id);
+  assert.equal((await inbox(admin)).byChat[adminChat.id], 1);
+  const received = (await (await call(admin, adminMessages)).json()).items;
+  assert.equal(received.length, 2);
+  assert.ok(received.some((row: { id: string }) => row.id === sent.id));
+  await call(admin, adminThread + "/activity", "PUT", { messageId: sent.id, read: true }, 204);
+  assert.equal((await inbox(admin)).byChat[adminChat.id], undefined);
+  const receipt = (await (await call(alice.cookie, adminThread + "/activity")).json())[0];
+  assert.equal(receipt.deliveredAt, sent.createdAt);
+  assert.equal(receipt.readAt, sent.createdAt);
+  await call(returned, adminMessages, "GET", undefined, 404);
 }
