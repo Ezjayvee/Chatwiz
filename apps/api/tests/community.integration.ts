@@ -161,11 +161,12 @@ export async function checkChat(call: Call, path: string, socket: Socket, admin:
   await call(admin, adminMessages, "POST", { clientId: randomUUID(), body: "Checking in" }, 201);
   const reply = { clientId: randomUUID(), body: "Member reply" };
   const sent = await (await call(alice.cookie, adminMessages, "POST", reply, 201)).json();
-  assert.equal((await (await call(alice.cookie, adminMessages, "POST", reply)).json()).id, sent.id);
+  assert.deepEqual(sent.sender, { handle: alice.handle });
+  assert.deepEqual(await (await call(alice.cookie, adminMessages, "POST", reply)).json(), sent);
   assert.equal((await inbox(admin)).byChat[adminChat.id], 1);
   const received = (await (await call(admin, adminMessages)).json()).items;
   assert.equal(received.length, 2);
-  assert.ok(received.some((row: { id: string }) => row.id === sent.id));
+  assert.deepEqual(received.find((row: { id: string }) => row.id === sent.id), sent);
   await call(admin, adminThread + "/activity", "PUT", { messageId: sent.id, read: true }, 204);
   assert.equal((await inbox(admin)).byChat[adminChat.id], undefined);
   const receipt = (await (await call(alice.cookie, adminThread + "/activity")).json())[0];

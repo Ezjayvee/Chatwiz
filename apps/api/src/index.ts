@@ -74,7 +74,12 @@ const handleError: express.ErrorRequestHandler = (error, request, response, _nex
     reply(404, "NOT_FOUND", "The requested record is unavailable.");
     return;
   }
-  console.error("API request failed", error?.code ?? error?.name);
+  console.error("API request failed", error?.code ?? error?.name, response.get("X-Request-Id"));
+  if ((error.code === "P2028" || error.code === "P2024") && /^\/api\/v1\/conversations\/[^/]+\/(messages|activity)$/.test(request.path)) {
+    response.set("Retry-After", "3");
+    reply(503, "CHAT_UNAVAILABLE", "Chat is temporarily busy. Please retry in a few seconds.");
+    return;
+  }
   reply(500, "INTERNAL_ERROR", "Something went wrong. Please try again.");
 };
 app.use(handleError);

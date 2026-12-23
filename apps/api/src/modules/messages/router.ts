@@ -16,9 +16,10 @@ const group = z.object({
 const official = z.object({ official: z.literal(true), name: z.string().trim().min(1).max(80) }).strict();
 const message = z.object({ body: z.string().trim().min(1).max(6000), clientId: id }).strict();
 const identity = { handle: true, profile: { select: { displayName: true } } };
-const messageSelect = {
-  id: true, body: true, createdAt: true, sender: { select: { user: { select: { handle: true } } } }
-};
+const messageFields = { id: true, body: true, createdAt: true } as const;
+const messageSelect = { ...messageFields, sender: { select: { user: { select: { handle: true } } } } };
+// Allow for pool contention and network latency on sends and receipts only.
+const chatTransaction = { maxWait: 10_000, timeout: 15_000 };
 const serialize = (row: Prisma.OrgChatMessageGetPayload<{ select: typeof messageSelect }>) =>
   ({ ...row, sender: row.sender.user });
 const eligible = () => ({ status: "ACTIVE" as const, user: { ...activeAccount(), emailVerifiedAt: { not: null } } });
@@ -62,7 +63,7 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
       else await lockOrganization(tx, viewer.organizationId);
       const member = await requireOrganizationMember(tx, viewer.organizationId, viewer.id);
       return action(tx, { ...viewer, role: member.role });
-    });
+    }, sending ? chatTransaction : undefined);
   }
 
   router.get("/conversations/recipients", async (req, res) => {
@@ -224,12 +225,12 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
       const recipients = chat.participants.map(row => row.member.userId);
       if (chat.directKey) await checkDirect(tx, viewer.id, recipients.find(id => id !== viewer.id));
       const key = { chatId, senderId, clientId };
-      const existing = await tx.orgChatMessage.findUnique({ where: { chatId_senderId_clientId: key }, select: messageSelect });
+      const existing = await tx.orgChatMessage.findUnique({ where: { chatId_senderId_clientId: key }, select: messageFields });
       if (existing) {
         if (existing.body !== body) throw new HttpError(409, "Message ID already used.");
         return { row: existing, recipients: [] };
       }
-      const row = await tx.orgChatMessage.create({ data: { ...key, organizationId, body }, select: messageSelect });
+      const row = await tx.orgChatMessage.create({ data: { ...key, organizationId, body }, select: messageFields });
       await tx.orgChat.update({ where: { id: chatId }, data: { updatedAt: new Date() } });
       return { row, recipients };
     }, true);
@@ -238,7 +239,8 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
       try { await publish(chatId, result.recipients); }
       catch { console.error("Message saved but realtime notification failed."); }
     }
-    res.status(result.recipients.length ? 201 : 200).json(serialize(result.row));
+    // The authenticated sender is already known. Avoid two relation reads inside the transaction.
+    res.status(result.recipients.length ? 201 : 200).json({ ...result.row, sender: { handle: res.locals.viewer.handle } });
   });
 
   router.get("/conversations/:id/activity", async (req, res) => {
