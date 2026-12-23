@@ -27,7 +27,7 @@ const monitoring = createMonitoring(db, origin);
 const server = createServer(app);
 const { publish, notify } = createRealtime(server, db, origin);
 app.disable("x-powered-by");
-app.set("trust proxy", process.env.VERCEL === "1" ? 1 : "loopback");
+app.set("trust proxy", process.env.VERCEL === "1" || process.env.RENDER === "true" ? 1 : "loopback");
 app.use(helmet());
 app.use("/api/v1", (request, response, next) => {
   response.set("Cache-Control", "no-store");

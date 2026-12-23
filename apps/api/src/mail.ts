@@ -1,6 +1,9 @@
 import nodemailer from "nodemailer";
 
 export function createMailer(origin: string) {
+  if (process.env.RENDER === "true" && process.env.ORG_SLUG === "chatwiz-staging") {
+    return async () => { throw new Error("Email delivery is disabled in staging."); };
+  }
   const port = Number(process.env.SMTP_PORT ?? 2525);
   const transport = nodemailer.createTransport({
     host: process.env.SMTP_HOST, port, secure: port === 465, requireTLS: port !== 465,

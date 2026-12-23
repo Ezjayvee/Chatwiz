@@ -2,7 +2,9 @@ import server, { db, monitoring } from "./index";
 import { attachmentLifetime } from "./modules/attachments/validation";
 import { expireLocations } from "./modules/geolocation/retention";
 
-server.listen(Number(process.env.API_PORT ?? 3001), "127.0.0.1", () => {
+const render = process.env.RENDER === "true";
+const port = Number(render ? process.env.PORT ?? 10000 : process.env.API_PORT ?? 3001);
+server.listen(port, render ? "0.0.0.0" : "127.0.0.1", () => {
   console.log("ChatWiz API is listening");
 });
 

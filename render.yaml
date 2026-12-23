@@ -1,0 +1,41 @@
+# Singapore staging only. Do not attach the production database or SMTP settings.
+services:
+  - type: web
+    name: chatwiz-api-staging
+    runtime: node
+    plan: free
+    region: singapore
+    branch: staging/render-api
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev && npm run db:generate
+    startCommand: node --import tsx scripts/start-render-staging.mjs
+    healthCheckPath: /api/v1/health/live
+    envVars:
+      - key: NODE_VERSION
+        value: "24.17.0"
+      - key: NODE_ENV
+        value: production
+      - key: ORG_SLUG
+        value: chatwiz-staging
+      - key: SHARED_LIMITS
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: chatwiz-db-staging
+          property: connectionString
+      - key: DIRECT_URL
+        fromDatabase:
+          name: chatwiz-db-staging
+          property: connectionString
+      - key: STAGING_ADMIN_PASSWORD
+        generateValue: true
+      - key: STAGING_MEMBER_PASSWORD
+        generateValue: true
+
+databases:
+  - name: chatwiz-db-staging
+    plan: free
+    region: singapore
+    postgresMajorVersion: "17"
+    databaseName: chatwiz_staging
+    ipAllowList: []

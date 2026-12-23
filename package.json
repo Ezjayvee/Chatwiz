@@ -18,6 +18,7 @@
     "test:backup": "node scripts/test-backup.mjs",
     "test:load": "node scripts/test-load.mjs",
     "test:vercel": "node --import tsx scripts/test-vercel.mjs",
+    "test:render": "node --import tsx scripts/test-render.mjs",
     "test:workspace": "node scripts/test-workspace.mjs",
     "typecheck": "tsc --noEmit",
     "check:vercel": "node scripts/check-vercel.mjs"
