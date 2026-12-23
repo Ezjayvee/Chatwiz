@@ -10,7 +10,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:local": "node scripts/local-postgres.mjs",
     "org:bootstrap": "tsx scripts/bootstrap-organization.ts",
-    "test": "tsx --test apps/api/tests/*.test.ts",
+    "test": "tsx --test apps/api/tests/*.test.ts apps/web/tests/*.test.ts",
     "test:integration": "tsx --test apps/api/tests/auth.integration.ts",
     "db:backup": "node scripts/backup.mjs backup",
     "db:restore": "node scripts/backup.mjs restore",

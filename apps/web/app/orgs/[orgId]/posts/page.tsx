@@ -3,10 +3,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Search } from "../../../../components/search";
+import { Icon } from "../../../../components/icon";
+import { FeedMessages } from "../../../../components/feed-messages";
 import { useWorkspaceUpdates } from "../../../../lib/updates";
 import { Feedback } from "../../../../components/community";
 import { OrgPostCard, OrgPostComposer, type OrgDirectory, type OrgPost } from "../../../../components/organization-posts";
 import { type Page, useResource } from "../../../../lib/community";
+import "./feed.css";
 
 export default function OrganizationPosts() {
   const { orgId } = useParams<{ orgId: string }>();
@@ -21,18 +24,28 @@ export default function OrganizationPosts() {
   if (query) params.set("q", query);
   const posts = useResource<Page<OrgPost>>(path + "/posts?" + params);
   useWorkspaceUpdates(posts.reload);
-  return <section className="reading stack">
-    <Link className="text-link" href={path}>{directory.data?.organization.name ?? "Member directory"}</Link>
-    <div className="page-heading"><h1>Announcements</h1>
-      {directory.data?.myRole === "ADMIN" && posts.data && <button className="button" onClick={() => setCompose(value => !value)}>{compose ? "Close composer" : "New announcement"}</button>}
+  return <div className="feed-layout">
+    <div className="feed-heading page-heading">
+      <h1>Posts</h1>
+      <Link className="open-post" href={path}><Icon name="Members" />Members</Link>
+      {directory.data?.myRole === "ADMIN" && posts.data && <button className="button" aria-expanded={compose} onClick={() => setCompose(value => !value)}>
+        <Icon name={compose ? "Close" : "Plus"} />{compose ? "Close" : "New post"}
+      </button>}
     </div>
-    <Search label="Search announcements" value={query} onChange={q => { setQuery(q); setCursor(undefined); }} />
-    <Feedback error={posts.error} />
-    {!posts.data && !posts.error && <p role="status">Loading announcements…</p>}
-    {compose && directory.data?.myRole === "ADMIN" && posts.data && <OrgPostComposer path={path} onDone={post => router.push(path + "/posts/" + post.id)} />}
-    {posts.data?.items.length === 0 && <p className="surface empty">{query ? "No matching announcements." : "No announcements yet."}</p>}
-    {posts.data?.items.map(post => <OrgPostCard key={post.id} post={post} path={path} />)}
-    {posts.data?.nextCursor && <button className="secondary" onClick={() => setCursor(posts.data?.nextCursor ?? undefined)}>Next page</button>}
-    {cursor && <button className="secondary" onClick={() => setCursor(undefined)}>First page</button>}
-  </section>;
+    <Search compact label="Search posts" value={query} onChange={q => { setQuery(q); setCursor(undefined); }} />
+    <FeedMessages />
+    <section aria-label="Announcements" className="feed-posts stack">
+      <Feedback error={posts.error || directory.error} />
+      {(posts.error || directory.error) && <button className="secondary" onClick={() => {
+        if (posts.error) posts.reload();
+        if (directory.error) directory.reload();
+      }}>Retry</button>}
+      {!posts.data && !posts.error && <p className="loading-row" role="status">Loading announcements…</p>}
+      {compose && directory.data?.myRole === "ADMIN" && posts.data && <OrgPostComposer path={path} onDone={post => router.push(path + "/posts/" + post.id)} />}
+      {posts.data?.items.length === 0 && <p className="surface empty">{query ? "No matching announcements." : "No announcements yet."}</p>}
+      {posts.data?.items.map(post => <OrgPostCard key={post.id} post={post} path={path} reload={posts.reload} />)}
+      {posts.data?.nextCursor && <button className="secondary" onClick={() => setCursor(posts.data?.nextCursor ?? undefined)}>Next page</button>}
+      {cursor && <button className="secondary" onClick={() => setCursor(undefined)}>First page</button>}
+    </section>
+  </div>;
 }

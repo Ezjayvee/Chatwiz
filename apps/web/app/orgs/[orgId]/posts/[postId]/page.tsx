@@ -17,8 +17,9 @@ export default function Announcement() {
   return <section className="reading stack">
     <Link className="text-link" href={path + "/posts"}>All announcements</Link>
     <Feedback error={error} />
+    {error && <button className="secondary" onClick={reload}>Retry announcement</button>}
     {!post && !error && <p role="status">Loading announcement…</p>}
-    {post && <article className="surface stack">
+    {post && <article className="surface stack announcement">
       <ContentByline content={post} />
       <h1>{post.title}</h1>
       <FormattedBody body={post.body} />

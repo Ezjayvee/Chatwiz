@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useMessageInbox } from "../components/message-inbox";
 import { api } from "./api";
 import { workspaceSocket } from "./updates";
 
@@ -9,6 +10,7 @@ type Peer = {
 };
 
 export function useChatActivity(chatId: string, incoming?: string) {
+  const { reload: reloadUnread } = useMessageInbox();
   const path = "/conversations/" + chatId + "/activity";
   const [peers, setPeers] = useState<Peer[]>([]);
   const [typing, setTyping] = useState<string[]>([]);
@@ -58,19 +60,21 @@ export function useChatActivity(chatId: string, incoming?: string) {
     function check() {
       if (pending || done || !visible || document.hidden || !document.hasFocus()) return;
       pending = true;
-      void acknowledge(true).then(() => { done = true; }).catch(() => { pending = false; });
+      void acknowledge(true).then(() => { done = true; reloadUnread(); }).catch(() => { pending = false; });
     }
     const observer = new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; check(); });
     observer.observe(target.current);
     void acknowledge(false).catch(() => {});
+    window.addEventListener("online", check);
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
     return () => {
       observer.disconnect();
+      window.removeEventListener("online", check);
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [path, incoming]);
+  }, [path, incoming, reloadUnread]);
 
   function signal(active: boolean) {
     if (active ? Date.now() - lastTyped.current < 2500 : !lastTyped.current) return;

@@ -321,6 +321,7 @@ model OrgAttachment {
   postId         String?       @db.Uuid
   post           OrgPost?      @relation(fields: [organizationId, postId], references: [organizationId, id], onDelete: Cascade)
   name           String
+  altText        String?       @db.VarChar(300)
   mediaType      String
   byteLength     Int
   data           Bytes

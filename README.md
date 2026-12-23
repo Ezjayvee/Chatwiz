@@ -33,6 +33,8 @@ DIRECT_URL=postgresql://postgres:postgres@127.0.0.1:55439/postgres?sslmode=disab
 
 ## Upgrade impact
 
+For announcement image descriptions, deploy migration `20261223000000_announcement_image_alt_text` before starting the updated API. Regenerate Prisma Client during the build. Deploy the API before or together with the web app. The new optional `imageDescriptions` field on announcement creation and editing contains up to four `{ id, altText }` entries. Existing clients can omit it. A null description means an older attachment has not been described. An empty string marks a decorative image. No new environment variables or runtime dependencies are required.
+
 Back up the database, stop the API and confirm the correct organization slug before upgrading. On Windows a running API can lock the Prisma engine DLL. Generate Prisma Client and deploy migrations before starting the new API and web build together. Migration `20261222000000_private_workspace` adds workspace chat tables, a profile contact field, a privacy request scope, and a flag for announcements. It does not drop legacy data.
 
 - Only active, verified members of the configured organization can access the workspace. The organization role is authoritative. The stored MEMBER role corresponds to User. A legacy global Admin role grants no workspace privileges.

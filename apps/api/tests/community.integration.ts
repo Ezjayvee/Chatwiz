@@ -7,6 +7,28 @@ type Member = { cookie: string; handle: string; memberId: string };
 
 export async function checkChat(call: Call, path: string, socket: Socket, admin: string, alice: Member, bob: Member, outsider: string) {
   const base = "/conversations";
+  const recipients = base + "/recipients";
+  const search = async (query = "") => (await call(alice.cookie, recipients + query)).json();
+  await call("", recipients, "GET", undefined, 401);
+  await call(alice.cookie, recipients + "?organizationId=" + randomUUID(), "GET", undefined, 400);
+  await call(alice.cookie, recipients + "?limit=51", "GET", undefined, 400);
+  const directory = await search();
+  assert.equal(directory.items.length, 2);
+  assert.ok(directory.items[0].handle.startsWith("admin_"));
+  assert.equal(directory.items[1].handle, bob.handle);
+  assert.deepEqual(Object.keys(directory.items[0]).sort(), ["handle", "profile"]);
+  assert.deepEqual((await search("?q=" + outsider)).items, []);
+  assert.deepEqual((await search("?q=" + alice.handle)).items, []);
+  assert.deepEqual((await search("?q=%25")).items, []);
+  const first = await search("?limit=1");
+  assert.equal(first.items.length, 1);
+  const second = await search("?limit=1&cursor=" + first.nextCursor);
+  assert.deepEqual(second.items, [directory.items[1]]);
+  assert.equal(second.nextCursor, null);
+  await call(bob.cookie, "/me", "PATCH", { displayName: "River Santos" });
+  const byName = await search("?q=VER%20san");
+  assert.deepEqual(byName.items, [{ handle: bob.handle, profile: { displayName: "River Santos" } }]);
+  assert.deepEqual((await search("?q=" + bob.handle.toUpperCase())).items, byName.items);
   await call(alice.cookie, base, "POST", { handle: outsider }, 404);
   const direct = await (await call(alice.cookie, base, "POST", { handle: bob.handle }, 201)).json();
   const reverse = await (await call(bob.cookie, base, "POST", { handle: alice.handle }, 201)).json();
@@ -84,6 +106,8 @@ export async function checkChat(call: Call, path: string, socket: Socket, admin:
   assert.equal((await (await call(bob.cookie, broadcast)).json()).items.length, 1);
   await call(admin, path + "/admin/members/" + bob.memberId, "PATCH", { status: "INACTIVE" });
   assert.equal(await count(), initial - 1);
+  assert.deepEqual((await search("?q=" + bob.handle)).items, []);
+  await call(bob.cookie, recipients, "GET", undefined, 401);
   await call(alice.cookie, dm, "POST", { ...input, clientId: randomUUID() }, 403);
   await call(bob.cookie, messages, "POST", input, 401);
   await call(bob.cookie, base, "GET", undefined, 401);
@@ -92,6 +116,39 @@ export async function checkChat(call: Call, path: string, socket: Socket, admin:
   const login = await call("", "/auth/login", "POST", { email: bob.handle + "@example.com", password: "Temporary workspace password" });
   const cookie = login.headers.get("set-cookie")!.split(";")[0];
   assert.equal(await count(), initial);
+  assert.deepEqual((await search("?q=river")).items, byName.items);
   assert.equal((await (await call(cookie, broadcast)).json()).items.length, 0);
   assert.equal((await (await call(cookie, messages)).json()).items.length, 0);
+
+  // A signed-out recipient remains an active member with no live session.
+  const inbox = (session: string) => call(session, base + "/unread").then(response => response.json());
+  assert.equal((await inbox(cookie)).total, 0);
+  socket.disconnect();
+  await call(cookie, "/auth/logout", "POST", undefined, 204);
+  await call(cookie, base + "/unread", "GET", undefined, 401);
+  const before = await status();
+  assert.equal(before.online, false);
+  const offline = { clientId: randomUUID(), body: "Read this when you come back" };
+  const saved = await (await call(alice.cookie, dm, "POST", offline, 201)).json();
+  const retry = await (await call(alice.cookie, dm, "POST", offline, 200)).json();
+  assert.equal(retry.id, saved.id);
+  const latest = await (await call(alice.cookie, dm, "POST", { clientId: randomUUID(), body: "Second update" }, 201)).json();
+  await call(alice.cookie, messages, "POST", { clientId: randomUUID(), body: "Team update" }, 201);
+  assert.equal((await status()).deliveredAt, before.deliveredAt);
+  assert.equal((await inbox(alice.cookie)).byChat[direct.id], undefined);
+  assert.equal((await inbox(admin)).byChat[group.id], undefined);
+
+  const returnLogin = await call("", "/auth/login", "POST", { email: bob.handle + "@example.com", password: "Temporary workspace password" });
+  const returned = returnLogin.headers.get("set-cookie")!.split(";")[0];
+  const pending = await inbox(returned);
+  assert.equal(pending.total, 3);
+  assert.deepEqual(pending.byChat, { [direct.id]: 2, [group.id]: 1 });
+  const history = (await (await call(returned, dm)).json()).items;
+  assert.deepEqual(history.map((row: { id: string }) => row.id), [latest.id, saved.id, messageId]);
+  assert.equal((await (await call(returned, messages)).json()).items[0].body, "Team update");
+  await call(returned, activity, "PUT", { messageId: latest.id, read: false }, 204);
+  assert.equal((await inbox(returned)).total, 3);
+  await call(returned, activity, "PUT", { messageId: latest.id, read: true }, 204);
+  assert.deepEqual((await inbox(returned)).byChat, { [group.id]: 1 });
+  assert.equal((await (await call(returned, dm)).json()).items.length, 3);
 }

@@ -15,6 +15,8 @@ export default function EventDetails() {
   return <section className="reading stack">
     <Link href="/events" className="text-link">All events</Link>
     <Feedback error={error} />
+    {error && <button className="secondary" onClick={reload}>Retry event</button>}
+    {!data && !error && <p role="status" className="loading-row">Loading event…</p>}
     {data && <>
       <article className="surface stack">
         <time className="muted">{displayDate(data.startsAt)} · Manila time</time>

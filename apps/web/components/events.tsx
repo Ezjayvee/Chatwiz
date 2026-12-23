@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { displayDate, useResource, useAction } from "../lib/community";
 import { VenueMap } from "./venue-map";
@@ -36,7 +36,7 @@ export function EventEditor({ item, onSaved }: { item?: EventItem; onSaved: (ite
       defaultValue={item && manilaTime(item.startsAt)} min={manilaTime(Date.now())} /></label>
     <label>Venue<input name="venue" required maxLength={240} defaultValue={item?.venue} /></label>
     {showMap ? <>
-      <p className="muted">Click the venue on the map. All workspace members can see this pin.</p>
+      <p className="muted">Tap the map or pan with arrow keys and use the map center. All workspace members can see this pin.</p>
       <VenueMap {...pin} onChange={setPin} />
       <button type="button" className="text-link" onClick={() => {
         setPin({ venueLat: null, venueLng: null }); setShowMap(false);
@@ -48,15 +48,41 @@ export function EventEditor({ item, onSaved }: { item?: EventItem; onSaved: (ite
   </form>;
 }
 
-export function EventCard({ item }: { item: EventItem }) {
-  return <Link href={"/events/" + item.id} className="surface event-card">
+function Rsvp({ item, reload }: { item: EventItem; reload: () => void }) {
+  const action = useAction();
+  const saved = item.rsvps[0]?.answer;
+  const [choice, setChoice] = useState(saved);
+  useEffect(() => { setChoice(saved); }, [saved, item.id]);
+  return <>
+    <div className="rsvp" role="group" aria-label={"RSVP for " + item.title} aria-busy={action.busy}>
+      {(Object.keys(answers) as Answer[]).map(answer =>
+        <button key={answer} className="secondary" aria-pressed={choice === answer} disabled={action.busy}
+          onClick={async () => {
+            if (choice === answer) return;
+            const previous = choice;
+            setChoice(answer);
+            const ok = await action.run(() => api("/events/" + item.id + "/rsvp", "PUT", { answer }), "Response saved.");
+            if (!ok) setChoice(previous);
+            reload();
+          }}>{answers[answer]}</button>)}
+    </div>
+    <Feedback error={action.error} notice={action.busy ? "Saving response…" : action.notice} />
+  </>;
+}
+
+export function EventCard({ item, reload }: { item: EventItem; reload: () => void }) {
+  const open = !item.cancelledAt && Date.parse(item.startsAt) > Date.now();
+  return <article className="surface stack">
+    <Link href={"/events/" + item.id} className="event-card">
     <div className="event-date">{new Date(item.startsAt).toLocaleString("en-US", { month: "short", timeZone: "Asia/Manila" })}
       <strong>{manilaTime(item.startsAt).slice(8, 10)}</strong></div>
     <div><div className="meta-row"><time>{displayDate(item.startsAt)}</time>
       {item.cancelledAt ? <strong className="error">Cancelled</strong> :
-        item.rsvps[0] && <span className="pill">{answers[item.rsvps[0].answer]}</span>}</div>
+        !open && item.rsvps[0] && <span className="pill">{answers[item.rsvps[0].answer]}</span>}</div>
       <h2>{item.title}</h2><p className="muted">{item.venue}</p></div>
-  </Link>;
+    </Link>
+    {open && <Rsvp item={item} reload={reload} />}
+  </article>;
 }
 
 export function GuestList({ id }: { id: string }) {
@@ -78,12 +104,7 @@ export function EventActions({ item, admin, reload }: { item: EventItem; admin: 
   if (Date.parse(item.startsAt) <= Date.now()) return <p className="muted">This event has started. RSVPs are closed.</p>;
   return <>
     <div className="divider stack"><h2>Will you attend?</h2>
-      <div className="action-row">{(Object.keys(answers) as Answer[]).map(answer =>
-        <button key={answer} className="secondary" aria-pressed={item.rsvps[0]?.answer === answer} disabled={action.busy}
-          onClick={() => void action.run(async () => {
-            await api("/events/" + item.id + "/rsvp", "PUT", { answer });
-            reload();
-          }, "Response saved.")}>{answers[answer]}</button>)}</div>
+      <Rsvp item={item} reload={reload} />
     </div>
     <Feedback error={action.error} notice={action.notice} />
     {admin && <>

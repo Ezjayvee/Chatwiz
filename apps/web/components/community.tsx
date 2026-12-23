@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../lib/api";
+import { Icon } from "./icon";
 import { discardImages, displayDate, type Author, type Page, type Reaction, type Thread, uploadImages, useAction, useResource } from "../lib/community";
 
 export function Feedback({ error, notice }: { error?: string; notice?: string }) {
@@ -79,16 +80,21 @@ export function ThreadComposer({ groupId, thread, onDone }: { groupId?: string; 
     <button className="button" disabled={action.busy}>{thread ? "Save thread" : "Publish thread"}</button>
   </form>;
 }
-export function Reactions({ path, selected, count, onChange }: { path: string; selected?: Reaction | null; count: number; onChange: () => void }) {
+export function Reactions({ path, selected, count, onChange, children }: {
+  path: string; selected?: Reaction | null; count: number; onChange: () => void; children?: ReactNode;
+}) {
   const action = useAction();
-  return <div className="stack">
-    <div className="action-row" aria-label="Reactions">
+  return <div className="reaction-panel">
+    <div className="meta-row">
+      <span aria-live="polite">{count} {count === 1 ? "reaction" : "reactions"}</span>
+      {children}
+    </div>
+    <div className="action-row reactions" role="group" aria-label="Reactions">
       {(["LIKE", "SUPPORT", "CELEBRATE"] as const).map(kind => <button key={kind} className="secondary"
         aria-pressed={selected === kind} disabled={action.busy} onClick={() => void action.run(async () => {
           await api(path + "/reaction", selected === kind ? "DELETE" : "PUT", selected === kind ? undefined : { kind });
           onChange();
-        })}>{kind.charAt(0) + kind.slice(1).toLowerCase()}</button>)}
-      <span className="muted">{count} {count === 1 ? "reaction" : "reactions"}</span>
+        })}><Icon name={kind} />{kind.charAt(0) + kind.slice(1).toLowerCase()}</button>)}
     </div><Feedback error={action.error} />
   </div>;
 }

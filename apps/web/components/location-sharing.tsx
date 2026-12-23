@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Icon } from "./icon";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { locationClock } from "../lib/location-time";
 import { api } from "../lib/api";
-import { displayDate, type Viewer } from "../lib/community";
+import { displayDate, useViewer, type Viewer } from "../lib/community";
 
 type StatusResponse = {
   serverTime: number;
@@ -15,13 +15,21 @@ type StatusResponse = {
 type Status = StatusResponse & { clock: ReturnType<typeof locationClock> };
 type Controls = {
   viewer?: Viewer | null; status?: Status; busy: boolean; error: string; updatingHere: boolean;
-  start: () => void; stop: () => void; refresh: () => void;
+  unconfirmed: boolean; stopFailed: boolean; start: () => void; stop: () => void; refresh: () => void; retry: () => void;
 };
 const Context = createContext<Controls | null>(null);
 const endpoint = "/me/location";
 const key = "chatwiz.activeLocationShare";
 const interval = 300_000;
 export const useLocationSharing = () => useContext(Context)!;
+
+function activeShare() {
+  try { return sessionStorage.getItem(key); } catch { return null; }
+}
+
+function clearShare() {
+  try { sessionStorage.removeItem(key); } catch { /* Storage access must never prevent withdrawal. */ }
+}
 
 async function requestStatus(method = "GET", body?: unknown): Promise<Status> {
   const result = await api<StatusResponse>(endpoint, method, body);
@@ -41,65 +49,80 @@ async function capture(clock: Status["clock"]) {
 }
 
 export function LocationProvider({ children }: { children: ReactNode }) {
-  const path = usePathname();
-  const [viewer, setViewer] = useState<Viewer | null>();
+  const viewer = useViewer();
   const [status, setStatus] = useState<Status>();
   const [updatingHere, setUpdating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [stopFailed, setStopFailed] = useState(false);
+  const [stopped, setStopped] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
   const revision = useRef(0);
   const pending = useRef(false);
   const tracking = useRef(false);
+  const paused = useRef(false);
   const lastAttempt = useRef(-Infinity);
 
   const sync = useCallback(async () => {
     if (pending.current || document.hidden) return;
     const request = ++revision.current;
     try {
-      const { user } = await api<{ user: Viewer | null }>("/auth/session");
-      if (request !== revision.current) return;
-      setViewer(user);
-      if (!user) {
-        setStatus(undefined);
-        setUpdating(false);
-        sessionStorage.removeItem(key);
+      if (!viewer) {
+        if (viewer === null) clearShare();
         return;
       }
       const current = await requestStatus();
       if (request !== revision.current) return;
-      setError(previous => previous.startsWith("Could not confirm") ? "" : previous);
+      setUnconfirmed(false);
       setStatus(current);
-      setUpdating(!!current.share && sessionStorage.getItem(key) === current.share.id);
-      if (!current.share) sessionStorage.removeItem(key);
+      if (current.share) setStopped(false);
+      else setStopFailed(false);
+      setUpdating(!paused.current && !!current.share && activeShare() === current.share.id);
+      if (!current.share) clearShare();
     } catch {
-      if (request === revision.current) setError("Could not confirm sharing status. Please refresh.");
+      if (request === revision.current) setUnconfirmed(true);
     }
-  }, []);
+  }, [viewer]);
 
   useEffect(() => {
     void sync();
-    const timer = window.setInterval(() => { if (viewer?.memberId) void sync(); }, 60_000);
-    document.addEventListener("visibilitychange", sync);
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", sync); };
-  }, [path, sync, viewer?.memberId]);
+    return () => { revision.current++; };
+  }, [sync]);
 
   const share = status?.share;
+  useEffect(() => {
+    if (!bar.current) return;
+    const observer = new ResizeObserver(([entry]) => {
+      document.documentElement.style.setProperty("--sharing-height", entry.target.clientHeight + "px");
+    });
+    observer.observe(bar.current);
+    return () => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty("--sharing-height");
+    };
+  }, [share?.id]);
+  useEffect(() => {
+    if (!stopped) return;
+    const timer = window.setTimeout(() => setStopped(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [stopped]);
   const refresh = useCallback(async () => {
-    if (!status || !share || !updatingHere || document.hidden || pending.current || tracking.current) return;
+    if (!status || !share || !updatingHere || stopFailed || document.hidden || pending.current || tracking.current) return;
     tracking.current = true;
     lastAttempt.current = performance.now();
     try {
       const fix = await capture(status.clock);
-      if (document.hidden || sessionStorage.getItem(key) !== share.id) return;
+      if (paused.current || document.hidden || activeShare() !== share.id) return;
       const next = await requestStatus("PUT", { ...fix, shareId: share.id });
-      if (sessionStorage.getItem(key) === share.id) { setStatus(next); setError(""); }
+      if (!paused.current && activeShare() === share.id) { setStatus(next); setError(""); }
     } catch (failure) {
-      if (sessionStorage.getItem(key) === share.id) {
+      if (!paused.current && activeShare() === share.id) {
         setError(failure instanceof Error ? failure.message : "Update failed.");
         void sync();
       }
     } finally { tracking.current = false; }
-  }, [status, share, updatingHere, sync]);
+  }, [status, share, updatingHere, stopFailed, sync]);
 
   useEffect(() => {
     if (!status || !share || !updatingHere) return;
@@ -118,6 +141,7 @@ export function LocationProvider({ children }: { children: ReactNode }) {
     revision.current++;
     setBusy(true);
     setError("");
+    setStopped(false);
     try {
       if (enabled) {
         const fix = await capture(status.clock);
@@ -126,15 +150,24 @@ export function LocationProvider({ children }: { children: ReactNode }) {
           ...fix, memberId: viewer.memberId, consent: true, version: status.version
         });
         setStatus(next);
-        sessionStorage.setItem(key, next.share!.id);
+        setUnconfirmed(false);
+        if (!next.share) throw new Error("Could not start sharing.");
+        try { sessionStorage.setItem(key, next.share.id); }
+        catch { throw new Error("Position shared once. Automatic updates require tab storage."); }
+        paused.current = false;
         setUpdating(true);
       } else {
-        sessionStorage.removeItem(key);
+        paused.current = true;
         setUpdating(false);
+        clearShare();
         setStatus(await requestStatus("DELETE"));
+        setStopFailed(false);
+        setUnconfirmed(false);
+        setStopped(true);
       }
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Location request failed.");
+      if (enabled) setError(failure instanceof Error ? failure.message : "Location request failed.");
+      else setStopFailed(true);
     } finally {
       pending.current = false;
       setBusy(false);
@@ -143,12 +176,21 @@ export function LocationProvider({ children }: { children: ReactNode }) {
   }
 
   const stop = () => void change(false);
-  return <Context.Provider value={{ viewer, status, error, busy, updatingHere, refresh, start: () => void change(true), stop }}>
-    {share && viewer && <div className="sharing-bar" role="status">
-      <Link href="/location">Sharing location · {updatingHere ? "Last update " + displayDate(share.capturedAt) : "Last position visible"}</Link>
-      {error && <span>Check location settings</span>}
-      <button className="secondary" disabled={busy} onClick={stop}>Stop sharing</button>
+  const warning = unconfirmed ? "Could not confirm sharing status." : error;
+  return <Context.Provider value={{ viewer, status, error: warning, busy, updatingHere, stopFailed, unconfirmed, retry: sync, refresh, start: () => void change(true), stop }}>
+    {share && viewer && <div ref={bar} className="sharing-bar">
+      <Link href="/location">
+        <Icon name="Location" />
+        <span><strong>{stopFailed ? "Stop unconfirmed" : unconfirmed ? "Sharing status unknown" : "Sharing location"}</strong>
+          <span className="sharing-time">Last update {displayDate(share.capturedAt)}</span>
+        </span>
+      </Link>
+      {stopFailed ? <span role="alert">Updates paused here. Admins may still see your last position.</span>
+        : warning ? <span role="status">Check location settings</span>
+        : !updatingHere && <span>Updates paused here</span>}
+      <button className="secondary" disabled={busy} onClick={stop}>{busy ? "Stopping…" : stopFailed ? "Retry stop" : "Stop sharing"}</button>
     </div>}
+    {stopped && <p className="toast" role="status">Sharing stopped. Last position removed.</p>}
     {children}
   </Context.Provider>;
 }

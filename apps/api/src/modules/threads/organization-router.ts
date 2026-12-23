@@ -10,8 +10,11 @@ import { lockOrganization, requireOrganizationMember } from "../organizations/ro
 const author = { handle: true, profile: { select: { displayName: true } } };
 
 const owner = { id: true, user: { select: author } } satisfies Prisma.OrgMembershipSelect;
-const attachment = { id: true, name: true, mediaType: true, byteLength: true } satisfies Prisma.OrgAttachmentSelect;
+const attachment = { id: true, name: true, altText: true, mediaType: true, byteLength: true } satisfies Prisma.OrgAttachmentSelect;
 const fileIds = z.array(id).max(4).refine(values => new Set(values).size === values.length);
+const descriptions = z.array(z.object({
+  id, altText: z.union([z.literal(""), z.string().trim().min(1).max(300).refine(text => !text.includes("\u0000"))])
+}).strict()).max(4).refine(rows => new Set(rows.map(row => row.id)).size === rows.length).default([]);
 const postFields = { title: z.string().trim().min(3).max(150), body: z.string().trim().min(1).max(12_000) };
 const reactionInput = z.object({ kind: z.enum(["LIKE", "SUPPORT", "CELEBRATE"]) }).strict();
 const reasonInput = z.object({ reason: z.string().trim().min(8).max(500) }).strict();
@@ -67,6 +70,15 @@ export function createOrganizationPostsRouter(db: PrismaClient, origin: string, 
     if (linked.count !== ids.length) throw new HttpError(400, "One or more attachments are unavailable.");
   }
 
+  async function describeImages(tx: Prisma.TransactionClient, organizationId: string, postId: string, rows: z.infer<typeof descriptions>) {
+    for (const { id, altText } of rows) {
+      const result = await tx.orgAttachment.updateMany({
+        where: { id, organizationId, postId, mediaType: "image/webp" }, data: { altText }
+      });
+      if (!result.count) throw new HttpError(400, "Image unavailable for this announcement.");
+    }
+  }
+
   router.get(base + "/posts", async (req, res) => {
     const { organizationId, member } = await context(req);
     const input = pageInput.extend({ q: searchTerm }).parse(req.query);
@@ -79,10 +91,13 @@ export function createOrganizationPostsRouter(db: PrismaClient, origin: string, 
     res.json(page(rows.map(serialize), input.limit));
   });
   router.post(base + "/posts", async (req, res) => {
-    const { attachments, ...values } = z.object({ ...postFields, pinned: z.boolean().default(false), attachments: fileIds.default([]) }).strict().parse(req.body);
+    const { attachments, imageDescriptions, ...values } = z.object({
+      ...postFields, pinned: z.boolean().default(false), attachments: fileIds.default([]), imageDescriptions: descriptions
+    }).strict().parse(req.body);
     const row = await write(req, async (tx, { organizationId, member }) => {
       const post = await tx.orgPost.create({ data: { ...values, organizationId, authorId: member.id, announcement: true }, select: { id: true } });
       await claim(tx, organizationId, member.id, post.id, attachments);
+      await describeImages(tx, organizationId, post.id, imageDescriptions);
       await tx.orgNotice.create({ data: { organizationId, postId: post.id, kind: "ANNOUNCEMENT" } });
       return tx.orgPost.findUniqueOrThrow({ where: { id: post.id }, select: postSelect(member.id) });
     });
@@ -99,9 +114,9 @@ export function createOrganizationPostsRouter(db: PrismaClient, origin: string, 
   });
   router.patch(base + "/posts/:postId", async (req, res) => {
     const postId = id.parse(req.params.postId);
-    const { attachments, removeAttachments, ...values } = z.object({
+    const { attachments, removeAttachments, imageDescriptions, ...values } = z.object({
       pinned: z.boolean().optional(), title: postFields.title.optional(), body: postFields.body.optional(),
-      attachments: fileIds.default([]), removeAttachments: fileIds.default([])
+      attachments: fileIds.default([]), removeAttachments: fileIds.default([]), imageDescriptions: descriptions
     }).strict().parse(req.body);
     const row = await write(req, async (tx, { organizationId, member, user }) => {
       const existing = await getPost(tx, organizationId, postId);
@@ -111,6 +126,7 @@ export function createOrganizationPostsRouter(db: PrismaClient, origin: string, 
       const removed = await tx.orgAttachment.deleteMany({ where: { organizationId, postId, id: { in: removeAttachments } } });
       if (removed.count !== removeAttachments.length) throw new HttpError(400, "One or more attachments are unavailable.");
       await claim(tx, organizationId, member.id, postId, attachments);
+      await describeImages(tx, organizationId, postId, imageDescriptions);
       if (await tx.orgAttachment.count({ where: { organizationId, postId } }) > 4) throw new HttpError(400, "A post can include up to four attachments.");
       return tx.orgPost.update({
         where: { organizationId_id: { organizationId, id: postId } },

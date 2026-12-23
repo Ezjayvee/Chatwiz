@@ -13,6 +13,7 @@ export default function MemberProfile() {
   const viewer = useViewer();
   const [profile, setProfile] = useState<Profile>();
   const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [hasAvatar, setHasAvatar] = useState(true);
   useEffect(() => {
     let current = true;
@@ -25,10 +26,13 @@ export default function MemberProfile() {
       if (current) setFailed(true);
     });
     return () => { current = false; };
-  }, [handle]);
+  }, [handle, attempt]);
 
   return <section className="panel stack">
-    {failed ? <><h1>Profile unavailable</h1><Link className="text-link" href="/login">Sign in</Link></> :
+    {failed ? <><h1>Profile unavailable</h1>
+      <p role="alert">This profile may be private or temporarily unavailable.</p>
+      <button className="secondary" onClick={() => setAttempt(value => value + 1)}>Retry profile</button>
+      {viewer && <Link className="text-link" href={"/orgs/" + viewer.organizationId}>Back to members</Link>}</> :
       profile ? <>
         {hasAvatar && <img width={96} height={96} className="rounded-full" alt="" onError={() => setHasAvatar(false)}
           src={`/api/v1/users/${profile.handle}/avatar`} />}

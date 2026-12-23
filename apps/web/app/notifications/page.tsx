@@ -18,12 +18,14 @@ export default function Notifications() {
   if (viewer === null) return <Link className="text-link" href="/login">Sign in</Link>;
   return <section className="reading stack">
     <div className="page-heading"><h1>Notifications</h1>
-      {!cursor && !!list.data?.unread && <button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
+      {!cursor && !!list.data?.unread && !!list.data.items.length && <button className="secondary" disabled={action.busy} onClick={() => void action.run(async () => {
         await api("/me/notifications/read", "PUT", { through: list.data?.items[0].id });
         window.dispatchEvent(new Event("workspace:changed"));
-      })}>Mark all as read</button>}
+      }, "Notifications marked as read.")}>Mark all as read</button>}
     </div>
-    <Feedback error={action.error || list.error} />
+    <Feedback error={action.error || list.error} notice={action.notice} />
+    {list.error && <button className="secondary" onClick={list.reload}>Retry notifications</button>}
+    {!list.data && !list.error && <p role="status" className="loading-row">Loading notifications…</p>}
     {list.data?.items.length === 0 && <p className="surface empty">No updates yet.</p>}
     {list.data?.items.map(item => <Link className="surface stack" key={item.id}
       href={item.eventId ? "/events/" + item.eventId : "/orgs/" + viewer?.organizationId + "/posts/" + item.postId}>

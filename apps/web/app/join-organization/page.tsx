@@ -27,6 +27,7 @@ export default function JoinOrganization() {
   return <section className="panel stack">
     <h1>{invitation ? "Join " + invitation.details.organization : "Organization invitation"}</h1>
     <Feedback error={error || action.error} />
+    {error && <Link className="text-link" href="/register">How to request a new invitation</Link>}
     {!invitation && !error && <p role="status">Checking your invitation…</p>}
     {invitation && <>
       <p>Invited email {invitation.details.emailHint} · Expires {displayDate(invitation.details.expiresAt)}</p>

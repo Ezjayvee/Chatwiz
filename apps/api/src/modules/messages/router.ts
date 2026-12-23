@@ -65,6 +65,39 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
     });
   }
 
+  router.get("/conversations/recipients", async (req, res) => {
+    const viewer: Viewer = res.locals.viewer;
+    const { cursor, limit, q } = pageInput.pick({ limit: true }).extend({
+      cursor: handle.optional(), q: searchTerm
+    }).strict().parse(req.query);
+    const match = { contains: q, mode: "insensitive" as const };
+    const rows = await db.user.findMany({
+      where: {
+        ...eligible().user, id: { not: viewer.id },
+        organizations: { some: { organizationId: viewer.organizationId, status: "ACTIVE" } },
+        ...(cursor && { handle: { gt: cursor } }),
+        ...(q && { AND: [{ OR: [{ handle: match }, { profile: { displayName: match } }] }] })
+      },
+      select: identity, orderBy: { handle: "asc" }, take: limit + 1
+    });
+    res.json({ items: rows.slice(0, limit), nextCursor: rows.length > limit ? rows[limit - 1].handle : null });
+  });
+
+  router.get("/conversations/unread", async (_req, res) => {
+    const { organizationId, memberId }: Viewer = res.locals.viewer;
+    // Count only history visible since this member joined. Delivery alone does not clear unread messages.
+    const rows = await db.$queryRaw<{ chatId: string; unread: number }[]>`
+      SELECT p."chatId", COUNT(*)::int AS unread
+      FROM "OrgChatParticipant" p
+      JOIN "OrgChatMessage" m ON m."chatId" = p."chatId" AND m."organizationId" = p."organizationId"
+      WHERE p."organizationId" = ${organizationId}::uuid AND p."memberId" = ${memberId}::uuid
+        AND m."senderId" <> p."memberId" AND m."createdAt" >= p."joinedAt"
+        AND (p."readAt" IS NULL OR m."createdAt" > p."readAt")
+      GROUP BY p."chatId"`;
+    res.json({ memberId, total: rows.reduce((total, row) => total + row.unread, 0),
+      byChat: Object.fromEntries(rows.map(row => [row.chatId, row.unread])) });
+  });
+
   router.get("/conversations", async (req, res) => {
     const viewer: Viewer = res.locals.viewer;
     const input = pageInput.extend({ manage: z.literal("1").optional(), chatId: id.optional() }).parse(req.query);
@@ -200,7 +233,11 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
       await tx.orgChat.update({ where: { id: chatId }, data: { updatedAt: new Date() } });
       return { row, recipients };
     }, true);
-    if (result.recipients.length) await publish(chatId, result.recipients);
+    // The transaction already committed. A missed live notification must not turn a saved send into an error.
+    if (result.recipients.length) {
+      try { await publish(chatId, result.recipients); }
+      catch { console.error("Message saved but realtime notification failed."); }
+    }
     res.status(result.recipients.length ? 201 : 200).json(serialize(result.row));
   });
 

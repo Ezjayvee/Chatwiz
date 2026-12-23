@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "./api";
 
 export type Viewer = { organizationId: string; memberId: string; handle: string; role: "ADMIN" | "MEMBER" };
@@ -27,9 +27,8 @@ export function useResource<T>(path: string | null) {
   }, [path, version]);
   return { ...(state.path === path ? state : {}), reload };
 }
-export function useViewer() {
-  return useResource<{ user: Viewer | null }>("/auth/session").data?.user;
-}
+export const ViewerContext = createContext<Viewer | null | undefined>(undefined);
+export const useViewer = () => useContext(ViewerContext);
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

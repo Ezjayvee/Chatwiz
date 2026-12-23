@@ -31,7 +31,7 @@ export function VenueMap({ venueLat, venueLng, onChange }: Coordinates & { onCha
     if (!layer || venueLat === null || venueLng === null) return;
     const point = layer.L.latLng(venueLat, venueLng);
     const marker = layer.L.circleMarker(point, {
-      radius: 9, color: "#fff", weight: 3, fillColor: "#165c4a", fillOpacity: 1
+      radius: 9, color: "#fff", weight: 3, fillColor: "var(--map-marker)", fillOpacity: 1
     }).addTo(layer.map);
     layer.map.setView(point, Math.max(15, layer.map.getZoom()));
     return () => { marker.remove(); };
@@ -39,7 +39,12 @@ export function VenueMap({ venueLat, venueLng, onChange }: Coordinates & { onCha
 
   return <>
     <div className="nearby-map" role="region" aria-label="Event venue map" ref={container} />
+    {onChange && <button type="button" className="secondary" disabled={!layer} onClick={() => {
+      if (!layer) return;
+      const { lat, lng } = layer.map.getCenter().wrap();
+      onChange({ venueLat: Number(lat.toFixed(6)), venueLng: Number(lng.toFixed(6)) });
+    }}>Use map center</button>}
     {error && <p className="muted">Map tiles are unavailable.</p>}
-    {venueLat !== null && venueLng !== null && <p className="muted">Venue coordinates · {venueLat}, {venueLng}</p>}
+    {venueLat !== null && venueLng !== null && <p className="muted" role="status">Venue coordinates · {venueLat}, {venueLng}</p>}
   </>;
 }

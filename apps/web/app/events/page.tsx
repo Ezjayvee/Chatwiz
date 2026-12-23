@@ -14,7 +14,9 @@ function Calendar({ query }: { query: string }) {
   const [items, setItems] = useState<EventItem[]>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
-  useWorkspaceUpdates(() => setVersion(value => value + 1));
+  const reload = () => setVersion(value => value + 1);
+  useWorkspaceUpdates(reload);
+  useEffect(() => { setItems(undefined); }, [month, query]);
   const [year, number] = month.split("-").map(Number);
   const first = new Date(Date.UTC(year, number - 1, 1));
   const days = new Date(Date.UTC(year, number, 0)).getUTCDate();
@@ -24,7 +26,6 @@ function Calendar({ query }: { query: string }) {
   };
   useEffect(() => {
     let active = true;
-    setItems(undefined);
     setError("");
     async function load() {
       const params = new URLSearchParams({ month, limit: "50" });
@@ -55,7 +56,8 @@ function Calendar({ query }: { query: string }) {
         <h2>{first.toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}</h2>
         <button className="secondary" aria-label="Next month" onClick={() => step(1)}>›</button>
       </div>
-      <div className="calendar">
+      {!items && !error && <p className="loading-row" role="status">Loading calendar…</p>}
+      {items && <div className="calendar">
         {["Su","Mo","Tu","We","Th","Fr","Sa"].map(label => <span key={label}>{label}</span>)}
         {Array.from({ length: days }, (_, i) => {
           const date = month + "-" + String(i + 1).padStart(2, "0");
@@ -65,12 +67,13 @@ function Calendar({ query }: { query: string }) {
             aria-current={date === manilaTime(Date.now()).slice(0, 10) ? "date" : undefined}
             onClick={() => setDay(day === date ? "" : date)}>{i + 1}{!!count && <small>{count}</small>}</button>;
         })}
-      </div>
+      </div>}
       {!!day && <button className="text-link" onClick={() => setDay("")}>Show whole month</button>}
       <Feedback error={error} />
+      {error && <button className="secondary" onClick={reload}>Retry calendar</button>}
     </div>
     {items && !show?.length && <p className="surface empty">No events for these dates.</p>}
-    {show?.map(item => <EventCard key={item.id} item={item} />)}
+    {show?.map(item => <EventCard key={item.id} item={item} reload={reload} />)}
   </>;
 }
 
@@ -83,8 +86,10 @@ function EventList({ period, query }: { period: string; query: string }) {
   useWorkspaceUpdates(list.reload);
   return <>
     <Feedback error={list.error} />
+    {list.error && <button className="secondary" onClick={list.reload}>Retry events</button>}
+    {!list.data && !list.error && <p role="status" className="loading-row">Loading events…</p>}
     {list.data?.items.length === 0 && <p className="surface empty">No {period} events found.</p>}
-    {list.data?.items.map(item => <EventCard key={item.id} item={item} />)}
+    {list.data?.items.map(item => <EventCard key={item.id} item={item} reload={list.reload} />)}
     {list.data?.nextCursor && <button className="secondary" onClick={() => setCursor(list.data?.nextCursor ?? "")}>Next page</button>}
     {cursor && <button className="text-link" onClick={() => setCursor("")}>First page</button>}
   </>;

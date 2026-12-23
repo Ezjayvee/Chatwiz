@@ -1,10 +1,14 @@
 "use client";
-import { redirect } from "next/navigation";
-import { useResource, type Viewer } from "../lib/community";
+import { redirect, usePathname } from "next/navigation";
+import { useViewer } from "../lib/community";
+import { useSession } from "../components/session";
 
 export default function Home() {
-  const { data, error } = useResource<{ user: Viewer | null }>("/auth/session");
-  if (error) return <p className="panel error" role="alert">{error}</p>;
-  if (!data) return <p className="panel" role="status">Opening workspace…</p>;
-  redirect(data.user ? "/orgs/" + data.user.organizationId + "/posts" : "/login");
+  const viewer = useViewer();
+  const { checkedPath, failed } = useSession();
+  const path = usePathname();
+  if (checkedPath !== path || viewer === undefined) return <p className="panel" role="status">
+    {failed ? "Reconnect to open your workspace." : "Opening workspace…"}
+  </p>;
+  redirect(viewer ? "/orgs/" + viewer.organizationId + "/posts" : "/login");
 }
