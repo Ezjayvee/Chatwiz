@@ -36,6 +36,24 @@ export function useWorkspaceUpdates(reload: () => void) {
   }, [reload]);
 }
 
+// Switching tabs often fires focus and visibilitychange together.
+export function watchResume(refresh: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function resume() {
+    clearTimeout(timer);
+    if (!document.hidden) timer = setTimeout(refresh, 80);
+  }
+  window.addEventListener("focus", resume);
+  window.addEventListener("online", resume);
+  document.addEventListener("visibilitychange", resume);
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener("focus", resume);
+    window.removeEventListener("online", resume);
+    document.removeEventListener("visibilitychange", resume);
+  };
+}
+
 // One refresh per short burst, even when messages arrive in several conversations.
 export function watchChatChanges(socket: Socket | undefined, refresh: (ids: Set<string>, roster: boolean) => void) {
   if (!socket) return;

@@ -1,4 +1,5 @@
 import { sharedStore } from "../../shared-rate";
+import { invalidate, unreadKey } from "../../read-cache";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { Router, type Request } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -202,6 +203,7 @@ export function createOrganizationsRouter(db: PrismaClient, origin: string) {
       }
       return tx.orgMembership.update({ where: { id: member.id }, data: input, select: adminSelect });
     });
+    if (input.status) await invalidate([unreadKey(organizationId, memberId)]);
     res.json(result);
   });
 

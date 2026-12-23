@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import type { Socket } from "socket.io-client";
 import { useResource, useViewer } from "../lib/community";
-import { useWorkspaceUpdates, useWorkspaceSocket, watchChatChanges } from "../lib/updates";
+import { useWorkspaceUpdates, useWorkspaceSocket, watchChatChanges, watchResume } from "../lib/updates";
 
 type Unread = { memberId: string; total: number; byChat: Record<string, number> };
 const Inbox = createContext<{ unread?: Unread; reload: () => void; socket?: Socket } | null>(null);
@@ -15,16 +15,11 @@ export function MessageInbox({ children }: { children: ReactNode }) {
   useWorkspaceUpdates(reload);
   useEffect(() => {
     if (!memberId) return;
-    function resume() { if (!document.hidden) reload(); }
-    const unsubscribe = watchChatChanges(socket, reload);
-    window.addEventListener("focus", resume);
-    window.addEventListener("online", resume);
-    document.addEventListener("visibilitychange", resume);
+    const stopResume = watchResume(reload);
+    const unsubscribe = watchChatChanges(socket, () => { if (!document.hidden) reload(); });
     return () => {
       unsubscribe?.();
-      window.removeEventListener("focus", resume);
-      window.removeEventListener("online", resume);
-      document.removeEventListener("visibilitychange", resume);
+      stopResume();
     };
   }, [memberId, reload, socket]);
   const value = useMemo(() => ({ unread: data?.memberId === memberId ? data : undefined, reload, socket }),

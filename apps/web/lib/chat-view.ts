@@ -2,6 +2,10 @@ import type { Author } from "./community";
 
 type Member = Author & { owner: boolean };
 export type Conversation = { official: boolean; canPost: boolean; id: string; name: string | null; memberCount: number; members: Member[]; joined: boolean; canManage: boolean };
+// The inbox includes direct participants. Only a group needs a separate roster request.
+export function directFromInbox(items?: Conversation[], id?: string) {
+  return items?.find(row => row.id === id && row.joined && row.name === null && row.members.length === row.memberCount);
+}
 export const peerOf = (chat: Conversation, viewer: string) => chat.members.find(member => member.handle !== viewer);
 export const conversationTitle = (chat: Conversation, viewer: string) => {
   const peer = peerOf(chat, viewer);

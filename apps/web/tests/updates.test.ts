@@ -2,7 +2,30 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
 import type { Socket } from "socket.io-client";
-import { watchChatChanges } from "../lib/updates";
+import { watchChatChanges, watchResume } from "../lib/updates";
+
+test("tab resume combines duplicate events and cancels work while hidden or unmounted", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const tab = Object.assign(new EventTarget(), { hidden: false });
+  Object.assign(globalThis, { window: tab, document: tab });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "window");
+    Reflect.deleteProperty(globalThis, "document");
+  });
+  let calls = 0;
+  const stop = watchResume(() => { calls++; });
+  for (const name of ["focus", "online", "visibilitychange"]) tab.dispatchEvent(new Event(name));
+  t.mock.timers.tick(100);
+  assert.equal(calls, 1);
+  tab.hidden = true;
+  tab.dispatchEvent(new Event("visibilitychange"));
+  t.mock.timers.tick(100);
+  tab.hidden = false;
+  tab.dispatchEvent(new Event("focus"));
+  stop();
+  t.mock.timers.tick(100);
+  assert.equal(calls, 1);
+});
 
 test("chat bursts refresh once per window and keep every affected conversation", t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });

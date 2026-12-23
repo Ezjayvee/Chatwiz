@@ -1,4 +1,5 @@
 import { sharedStore } from "./shared-rate";
+import { cacheStatus } from "./read-cache";
 import type { PrismaClient } from "@prisma/client";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -45,7 +46,7 @@ export function createMonitoring(db: PrismaClient, origin: string) {
   router.get("/admin/health", async (req, res) => {
     const user = await sessions.require(req);
     await requireOrganizationMember(db, user.organizationId, user.id, true);
-    res.json({ uptimeSeconds: Math.floor(process.uptime()), requests: all.summary(), feed: feed.summary(),
+    res.json({ uptimeSeconds: Math.floor(process.uptime()), cache: cacheStatus(), requests: all.summary(), feed: feed.summary(),
       messages: messages.summary(), cleanupFailedAt, cleanupSucceededAt });
   });
   router.use((req, res, next) => {

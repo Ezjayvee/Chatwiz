@@ -9,6 +9,7 @@ import { email, handle, hashPassword, newToken, password, token, tokenHash, veri
 import { lockOrganization, preserveOrganizationAdmin } from "../organizations/router";
 
 import { activeAccount, activeMembership, HttpError, sessionAccess, sessionCookie } from "../../session";
+import { invalidate, postsKey } from "../../read-cache";
 
 const viewer = {
   id: true, email: true, handle: true, emailVerifiedAt: true,
@@ -163,7 +164,7 @@ export function createAuthRouter(db: PrismaClient, origin: string) {
     response.json({ ...await db.user.findUniqueOrThrow({ where: { id: user.id }, select: viewer }), ...user });
   });
   router.patch("/me", async (request, response) => {
-    const userId = await requireUser(request);
+    const { id: userId, organizationId } = await sessions.require(request);
     const input = z.object({
       displayName: z.string().trim().min(1).max(60).optional(),
       contact: z.string().trim().max(120).optional(),
@@ -172,6 +173,7 @@ export function createAuthRouter(db: PrismaClient, origin: string) {
     const profile = await db.profile.update({
       where: { userId }, data: input, select: { displayName: true, bio: true, contact: true }
     });
+    if (input.displayName) await invalidate([postsKey(organizationId)]);
     response.json(profile);
   });
   router.put("/me/avatar", authLimit, async (request, response) => {
@@ -267,6 +269,7 @@ export function createAuthRouter(db: PrismaClient, origin: string) {
       const result = await tx.user.deleteMany({ where: { id: userId, passwordHash: user.passwordHash } });
       if (!result.count) throw new HttpError(409, "Account changed. Please try again.");
     });
+    await invalidate([postsKey(viewer.organizationId)]);
     response.clearCookie(cookie, cookieOptions).status(204).end();
   });
   return router;

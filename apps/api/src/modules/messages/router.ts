@@ -1,4 +1,5 @@
 import { sharedStore } from "../../shared-rate";
+import { cached, cacheSeconds, invalidate, unreadKey } from "../../read-cache";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -87,14 +88,14 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
   router.get("/conversations/unread", async (_req, res) => {
     const { organizationId, memberId }: Viewer = res.locals.viewer;
     // Count only history visible since this member joined. Delivery alone does not clear unread messages.
-    const rows = await db.$queryRaw<{ chatId: string; unread: number }[]>`
+    const rows = await cached(unreadKey(organizationId, memberId), cacheSeconds.unread, () => db.$queryRaw<{ chatId: string; unread: number }[]>`
       SELECT p."chatId", COUNT(*)::int AS unread
       FROM "OrgChatParticipant" p
       JOIN "OrgChatMessage" m ON m."chatId" = p."chatId" AND m."organizationId" = p."organizationId"
       WHERE p."organizationId" = ${organizationId}::uuid AND p."memberId" = ${memberId}::uuid
         AND m."senderId" <> p."memberId" AND m."createdAt" >= p."joinedAt"
         AND (p."readAt" IS NULL OR m."createdAt" > p."readAt")
-      GROUP BY p."chatId"`;
+      GROUP BY p."chatId"`);
     res.json({ memberId, total: rows.reduce((total, row) => total + row.unread, 0),
       byChat: Object.fromEntries(rows.map(row => [row.chatId, row.unread])) });
   });
@@ -163,7 +164,7 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
     router[method]("/conversations/:id/members/:handle", async (req, res) => {
       const chatId = id.parse(req.params.id);
       const target = handle.parse(req.params.handle);
-      const recipients = await write(res.locals.viewer, async (tx, viewer) => {
+      const { recipients, memberId } = await write(res.locals.viewer, async (tx, viewer) => {
         const { organizationId } = viewer;
         const chat = await tx.orgChat.findFirst({
           where: { id: chatId, organizationId, name: { not: null } }, select: { creatorId: true, official: true }
@@ -188,8 +189,9 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
           action: method === "put" ? "CHAT_MEMBER_ADDED" : "CHAT_MEMBER_REMOVED", reason: peer.id } });
         const rows = await tx.orgChatParticipant.findMany({ where: { chatId, member: eligible() },
           select: { member: { select: { userId: true } } } });
-        return [...rows.map(row => row.member.userId), peer.userId];
+        return { recipients: [...rows.map(row => row.member.userId), peer.userId], memberId: peer.id };
       });
+      await invalidate([unreadKey(res.locals.viewer.organizationId, memberId)]);
       await publish(chatId, recipients, "chat:changed");
       res.status(204).end();
     });
@@ -218,7 +220,7 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
       await tx.$queryRaw`SELECT "id" FROM "OrgChat" WHERE "id" = ${chatId}::uuid AND "organizationId" = ${organizationId}::uuid FOR UPDATE`;
       const chat = await tx.orgChat.findFirst({
         where: { id: chatId, organizationId, participants: { some: { memberId: senderId } } },
-        select: { official: true, directKey: true, participants: { where: { member: eligible() }, select: { member: { select: { userId: true } } } } }
+        select: { official: true, directKey: true, participants: { where: { member: eligible() }, select: { memberId: true, member: { select: { userId: true } } } } }
       });
       if (!chat) throw new HttpError(404, "Conversation unavailable.");
       if (chat.official && viewer.role !== "ADMIN") throw new HttpError(403, "Only admins can post here.");
@@ -228,14 +230,16 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
       const existing = await tx.orgChatMessage.findUnique({ where: { chatId_senderId_clientId: key }, select: messageFields });
       if (existing) {
         if (existing.body !== body) throw new HttpError(409, "Message ID already used.");
-        return { row: existing, recipients: [] };
+        return { row: existing, recipients: [], unreadKeys: [] };
       }
       const row = await tx.orgChatMessage.create({ data: { ...key, organizationId, body }, select: messageFields });
       await tx.orgChat.update({ where: { id: chatId }, data: { updatedAt: new Date() } });
-      return { row, recipients };
+      const unreadKeys = chat.participants.filter(p => p.memberId !== senderId).map(p => unreadKey(organizationId, p.memberId));
+      return { row, recipients, unreadKeys };
     }, true);
     // The transaction already committed. A missed live notification must not turn a saved send into an error.
     if (result.recipients.length) {
+      await invalidate(result.unreadKeys);
       try { await publish(chatId, result.recipients); }
       catch { console.error("Message saved but realtime notification failed."); }
     }
@@ -303,6 +307,10 @@ export function createMessagesRouter(db: PrismaClient, origin: string, publish: 
       }
       return users;
     }, true);
+    if ("read" in input && input.read) {
+      const { organizationId, memberId }: Viewer = res.locals.viewer;
+      await invalidate([unreadKey(organizationId, memberId)]);
+    }
     if (recipients.length) await publish(chatId, recipients, "chat:activity");
     res.status(204).end();
   });

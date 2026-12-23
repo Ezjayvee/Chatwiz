@@ -1,4 +1,5 @@
 import { sharedStore } from "../../shared-rate";
+import { cacheReady, cached, cacheSeconds, invalidate, postsKey } from "../../read-cache";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { raw, Router, type Request } from "express";
 import { rateLimit } from "express-rate-limit";
@@ -50,11 +51,13 @@ export function createOrganizationPostsRouter(db: PrismaClient, origin: string, 
     tx: Prisma.TransactionClient, scope: Awaited<ReturnType<typeof context>>
   ) => Promise<T>, admin = true) {
     const scope = await context(req, admin);
-    return db.$transaction(async tx => {
+    const result = await db.$transaction(async tx => {
       await lockOrganization(tx, scope.organizationId);
       const member = await requireOrganizationMember(tx, scope.organizationId, scope.user.id, admin);
       return action(tx, { ...scope, member });
     });
+    await invalidate([postsKey(scope.organizationId)]);
+    return result;
   }
   async function getPost(tx: Prisma.TransactionClient, organizationId: string, postId: string) {
     const row = await tx.orgPost.findUnique({ where: { organizationId_id: { organizationId, id: postId }, announcement: true }, select: { id: true, authorId: true, pinned: true } });
@@ -80,13 +83,32 @@ export function createOrganizationPostsRouter(db: PrismaClient, origin: string, 
   }
 
   router.get(base + "/posts", async (req, res) => {
-    const { organizationId, member } = await context(req);
+    const { organizationId, memberId } = await sessions.require(req);
+    if (id.parse(req.params.orgId) !== organizationId) throw new HttpError(404, "Organization unavailable.");
     const input = pageInput.extend({ q: searchTerm }).parse(req.query);
+    if (!input.cursor && !input.q && input.limit === 20 && cacheReady()) {
+      // Share the announcement page across members, never their own reactions.
+      const feed = await cached(postsKey(organizationId), cacheSeconds.posts, async () => {
+        const rows = await db.orgPost.findMany({
+          where: { organizationId, announcement: true },
+          select: { ...postSelect(memberId), reactions: false },
+          orderBy: [{ pinned: "desc" }, ...newest], ...pageOptions(input)
+        });
+        return page(rows, input.limit);
+      });
+      const ids = feed.items.filter(row => row._count.reactions).map(row => row.id);
+      const reactions = ids.length ? await db.orgReaction.findMany({
+        where: { organizationId, memberId, postId: { in: ids } }, select: { postId: true, kind: true }
+      }) : [];
+      const mine = new Map(reactions.map(row => [row.postId, row.kind]));
+      res.json({ ...feed, items: feed.items.map(row => ({ ...row, reaction: mine.get(row.id) ?? null })) });
+      return;
+    }
     const term = { contains: input.q, mode: "insensitive" as const };
     if (input.cursor) await getPost(db, organizationId, input.cursor);
     const rows = await db.orgPost.findMany({
       where: { organizationId, announcement: true, ...(input.q && { OR: [{ title: term }, { body: term }] }) },
-      select: postSelect(member.id), orderBy: [{ pinned: "desc" }, ...newest], ...pageOptions(input)
+      select: postSelect(memberId), orderBy: [{ pinned: "desc" }, ...newest], ...pageOptions(input)
     });
     res.json(page(rows.map(serialize), input.limit));
   });

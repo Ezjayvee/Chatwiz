@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { PrismaClient } from "@prisma/client";
 import { runtimeDatabaseOptions } from "./database";
+import { startCache, stopCache } from "./read-cache";
 import { createAuthRouter } from "./modules/auth/router";
 import { createMessagesRouter } from "./modules/messages/router";
 import { createOrganizationsRouter } from "./modules/organizations/router";
@@ -25,6 +26,10 @@ if ((process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "produc
 const app = express();
 const monitoring = createMonitoring(db, origin);
 const server = createServer(app);
+if (process.env.REDIS_URL) {
+  void startCache(process.env.REDIS_URL);
+  server.once("close", stopCache);
+}
 const { publish, notify } = createRealtime(server, db, origin);
 app.disable("x-powered-by");
 app.set("trust proxy", process.env.VERCEL === "1" || process.env.RENDER === "true" ? 1 : "loopback");

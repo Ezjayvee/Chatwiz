@@ -19,6 +19,11 @@ services:
         value: chatwiz-staging
       - key: SHARED_LIMITS
         value: "1"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: chatwiz-cache-staging
+          property: connectionString
       - key: DATABASE_URL
         fromDatabase:
           name: chatwiz-db-staging
@@ -31,6 +36,12 @@ services:
         generateValue: true
       - key: STAGING_MEMBER_PASSWORD
         generateValue: true
+  - type: keyvalue
+    name: chatwiz-cache-staging
+    plan: free
+    region: singapore
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
 
 databases:
   - name: chatwiz-db-staging

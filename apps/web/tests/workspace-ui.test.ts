@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { continuesGroup, conversationTitle, mergeMessages, type Conversation } from "../lib/chat-view";
+import { continuesGroup, conversationTitle, directFromInbox, mergeMessages, type Conversation } from "../lib/chat-view";
 import { clusterPoints } from "../lib/map-clusters";
 
 const first = { id: "a", body: "Test", createdAt: "2026-12-23T15:54:00Z", sender: { handle: "member" } };
@@ -16,6 +16,11 @@ test("Posts and Messages use the peer's name for direct chats and the group name
   assert.equal(conversationTitle(chat, "lia"), "@me");
   assert.equal(conversationTitle({ ...chat, members: [viewer] }, "me"), "Deleted account");
   assert.equal(conversationTitle({ ...chat, name: "Project team", members: [] }, "me"), "Project team");
+  assert.equal(directFromInbox([chat], "a"), chat);
+  assert.equal(directFromInbox([chat], "other"), undefined);
+  assert.equal(directFromInbox([{ ...chat, name: "Team" }], "a"), undefined);
+  assert.equal(directFromInbox([{ ...chat, joined: false }], "a"), undefined);
+  assert.equal(directFromInbox([{ ...chat, members: [] }], "a"), undefined);
 });
 
 test("message groups respect sender, five-minute limit and midnight in Manila", () => {
