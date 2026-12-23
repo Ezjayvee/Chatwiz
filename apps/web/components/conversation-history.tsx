@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { continuesGroup, mergeMessages, peerOf, type Conversation, type ChatMessage as Message } from "../lib/chat-view";
 import { useChatActivity } from "../lib/chat-activity";
@@ -27,12 +27,23 @@ export function ConversationHistory({ chat, viewer, realtime }: { chat: Conversa
   const searchVersion = useRef(0);
   const log = useRef<HTMLDivElement>(null);
   const action = useAction();
-  const rows = history.error ? [] : mergeMessages(older, query ? [] : sent, history.data?.items ?? []);
-  const incoming = query ? undefined : rows.slice().reverse().find(row => row.sender.handle !== viewer)?.id;
+  const rows = useMemo(() => history.error ? [] : mergeMessages(older, query ? [] : sent, history.data?.items ?? []),
+    [history.error, history.data, older, sent, query]);
+  const incoming = useMemo(() => {
+    if (query) return;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].sender.handle !== viewer) return rows[i].id;
+    }
+  }, [rows, viewer, query]);
   const activity = useChatActivity(chat.id, incoming);
   const latestId = rows.at(-1)?.id;
   const cursor = next === undefined ? history.data?.nextCursor : next;
-  useEffect(() => { if (realtime) history.reload(); }, [realtime, history.reload]);
+  const lastUpdate = useRef(realtime);
+  useEffect(() => {
+    if (lastUpdate.current === realtime) return;
+    lastUpdate.current = realtime;
+    history.reload();
+  }, [realtime, history.reload]);
   const jump = () => {
     follow.current = true;
     setAway(false);
@@ -40,10 +51,10 @@ export function ConversationHistory({ chat, viewer, realtime }: { chat: Conversa
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   };
   useEffect(() => {
-    if (query || !history.data) return;
+    if (query || !history.data || !sent.length) return;
     const ids = new Set(history.data.items.map(row => row.id));
-    setSent(previous => previous.filter(row => !ids.has(row.id)));
-  }, [history.data, query]);
+    if (sent.some(row => ids.has(row.id))) setSent(previous => previous.filter(row => !ids.has(row.id)));
+  }, [history.data, query, sent]);
   useLayoutEffect(() => {
     if (log.current && anchor.current) {
       log.current.scrollTop = anchor.current.top + log.current.scrollHeight - anchor.current.height;

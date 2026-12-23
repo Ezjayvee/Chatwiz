@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useMessageInbox } from "../components/message-inbox";
 import type { Conversation } from "./chat-view";
 import { type Page, type Viewer, useResource } from "./community";
-import { workspaceSocket } from "./updates";
+import { watchChatChanges } from "./updates";
 
 type Options = { selectedId?: string; manage?: boolean; cursor?: string; limit?: number };
 
@@ -11,7 +11,7 @@ export function useConversations(viewer: Viewer | null | undefined, { selectedId
   const [connected, setConnected] = useState(false);
   const [updates, setUpdates] = useState(0);
   const memberId = viewer?.memberId;
-  const { reload: reloadUnread } = useMessageInbox();
+  const { reload: reloadUnread, socket } = useMessageInbox();
   const query = new URLSearchParams({ limit: String(limit) });
   if (manage) query.set("manage", "1");
   if (cursor) query.set("cursor", cursor);
@@ -20,26 +20,36 @@ export function useConversations(viewer: Viewer | null | undefined, { selectedId
   const selected = detail.data?.items[0];
   useEffect(() => {
     if (!memberId) return;
-    const socket = workspaceSocket();
-    setConnected(socket.connected);
+    const started = performance.now();
+    let connectedBefore = !!socket?.connected;
+    setConnected(connectedBefore);
     function refreshHistory() { setUpdates(value => value + 1); }
-    function refresh() { refreshHistory(); chats.reload(); }
-    function connect() { setConnected(true); changed(); }
+    function connect() {
+      setConnected(true);
+      if (connectedBefore || selectedId || performance.now() - started > 1000) changed();
+      connectedBefore = true;
+    }
     function disconnect() { setConnected(false); }
-    function changed() { detail.reload(); refresh(); }
+    function changed() {
+      chats.reload();
+      if (selectedId) { detail.reload(); refreshHistory(); }
+    }
     function resume() { if (!document.hidden) changed(); }
     window.addEventListener("focus", resume);
     window.addEventListener("online", resume);
     document.addEventListener("visibilitychange", resume);
-    socket.on("connect", connect);
-    socket.on("disconnect", disconnect);
-    socket.on("message:created", refresh);
-    socket.on("chat:changed", changed);
+    socket?.on("connect", connect);
+    socket?.on("disconnect", disconnect);
+    const unsubscribe = watchChatChanges(socket, (ids, roster) => {
+      if (roster) { changed(); return; }
+      chats.reload();
+      if (selectedId && ids.has(selectedId)) refreshHistory();
+    });
     // A connected socket can miss an event. Keep this clock independent of session refreshes.
     let ticks = 0;
     const fallback = window.setInterval(() => {
       if (document.hidden) return;
-      if (!socket.connected || ++ticks % 2 === 0) {
+      if (!socket?.connected || ++ticks % 2 === 0) {
         changed();
         reloadUnread();
       } else if (selectedId) refreshHistory();
@@ -49,9 +59,9 @@ export function useConversations(viewer: Viewer | null | undefined, { selectedId
       window.removeEventListener("focus", resume);
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
-      socket.off("connect", connect).off("disconnect", disconnect);
-      socket.off("chat:changed", changed).off("message:created", refresh);
+      socket?.off("connect", connect).off("disconnect", disconnect);
+      unsubscribe?.();
     };
-  }, [memberId, selectedId, chats.reload, detail.reload, reloadUnread]);
+  }, [memberId, selectedId, socket, chats.reload, detail.reload, reloadUnread]);
   return { connected, updates, chats, detail, selected };
 }

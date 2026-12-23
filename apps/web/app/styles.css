@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "leaflet/dist/leaflet.css";
 
 :root {
   color-scheme: light;
@@ -114,6 +113,14 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .post-byline time, .feed-contact small { display: block; color: var(--muted); font-size: .8125rem; }
 .post-byline .pill { display: flex; align-items: center; flex: none; gap: .3rem; margin-left: auto; font-size: .8125rem; }
 .announcement.thread-card { padding-bottom: .625rem; }
+@media screen {
+  .feed-posts .announcement, .directory-row, .admin-records > article {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 5rem;
+  }
+  .feed-posts .announcement { contain-intrinsic-block-size: auto 20rem; }
+  .admin-records > article { contain-intrinsic-block-size: auto 13rem; }
+}
 .announcement .post-link { gap: .45rem; }
 .announcement h2 { font-size: 1.375rem; line-height: 1.3; letter-spacing: -.02em; }
 .reaction-panel .meta-row { min-height: 2.5rem; }

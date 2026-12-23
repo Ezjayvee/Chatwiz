@@ -44,7 +44,7 @@ export default function OrganizationAdmin() {
       }
     });
   }
-  return <section className="reading stack">
+  return <section className="reading stack admin-records">
     {change && <Dialog title={change.title} onDismiss={() => setChange(undefined)}>
       <p>{change.consequence}</p>
       <div className="action-row">

@@ -27,7 +27,7 @@ export default function Notifications() {
     {list.error && <button className="secondary" onClick={list.reload}>Retry notifications</button>}
     {!list.data && !list.error && <p role="status" className="loading-row">Loading notifications…</p>}
     {list.data?.items.length === 0 && <p className="surface empty">No updates yet.</p>}
-    {list.data?.items.map(item => <Link className="surface stack" key={item.id}
+    {list.data?.items.map(item => <Link className="surface stack" prefetch={false} key={item.id}
       href={item.eventId ? "/events/" + item.eventId : "/orgs/" + viewer?.organizationId + "/posts/" + item.postId}>
       <div className="meta-row"><span>{labels[item.kind]} {item.unread && <strong className="pill">Unread</strong>}</span>
         <time>{displayDate(item.createdAt)}</time></div>

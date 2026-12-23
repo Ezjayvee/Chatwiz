@@ -14,7 +14,6 @@ type Content = {
 export type OrgPost = Content & {
   title: string; pinned: boolean; attachments: Attachment[]; _count: { reactions: number };
 };
-export type OrgDirectory = { organization: { name: string }; myRole: string; myMemberId: string };
 const maxBytes = 4 * 1024 * 1024;
 
 export function ContentByline({ content }: { content: OrgPost }) {
@@ -89,13 +88,13 @@ export function OrgPostCard({ path, post, reload }: { path: string; post: OrgPos
   const url = path + "/posts/" + post.id;
   return <article className="surface thread-card announcement">
     <ContentByline content={post} />
-    <Link className="post-link" href={url}>
+    <Link className="post-link" prefetch={false} href={url}>
       <h2>{post.title}</h2>
       <div className="thread-preview"><FormattedBody body={post.body} /></div>
     </Link>
     <AttachmentLinks path={path} files={post.attachments} />
     <Reactions path={url} selected={post.reaction} count={post._count.reactions} onChange={reload}>
-      <Link className="open-post" href={url} aria-label={"Open post: " + post.title}>Open post <Icon name="Arrow" size={16} /></Link>
+      <Link className="open-post" prefetch={false} href={url} aria-label={"Open post: " + post.title}>Open post <Icon name="Arrow" size={16} /></Link>
     </Reactions>
   </article>;
 }

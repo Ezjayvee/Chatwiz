@@ -17,13 +17,13 @@ export function useResource<T>(path: string | null) {
   const reload = useCallback(() => setVersion(value => value + 1), []);
   useEffect(() => {
     if (!path) return;
-    let current = true;
-    void api<T>(path).then(data => {
-      if (current) setState({ path, data });
+    const controller = new AbortController();
+    void api<T>(path, "GET", undefined, controller.signal).then(data => {
+      if (!controller.signal.aborted) setState({ path, data });
     }).catch((error: unknown) => {
-      if (current) setState({ path, error: error instanceof Error ? error.message : "Request failed." });
+      if (!controller.signal.aborted) setState({ path, error: error instanceof Error ? error.message : "Request failed." });
     });
-    return () => { current = false; };
+    return () => controller.abort();
   }, [path, version]);
   return { ...(state.path === path ? state : {}), reload };
 }
@@ -50,9 +50,10 @@ export function useAction() {
   }
   return { busy, error, notice, run };
 }
-export const displayDate = (value: string) => new Intl.DateTimeFormat("en-PH", {
+const manilaDate = new Intl.DateTimeFormat("en-PH", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Manila"
-}).format(new Date(value));
+});
+export const displayDate = (value: string) => manilaDate.format(new Date(value));
 
 export async function discardImages(ids: string[]) {
   await Promise.allSettled(ids.map(id => api("/media/" + id, "DELETE")));

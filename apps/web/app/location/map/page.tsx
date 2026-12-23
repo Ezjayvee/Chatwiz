@@ -42,8 +42,9 @@ export default function AdminMap() {
     return () => { sequence++; window.clearInterval(timer); document.removeEventListener("visibilitychange", load); };
   }, [admin, version, viewer?.memberId]);
 
-  const visible = useMemo(() => points.filter(point =>
-    (point.name + " @" + point.handle).toLowerCase().includes(query.toLowerCase().trim())), [points, query]);
+  const term = query.toLowerCase().trim();
+  const visible = useMemo(() => term ? points.filter(point =>
+    (point.name + " @" + point.handle).toLowerCase().includes(term)) : points, [points, term]);
   if (!admin) return <p className="panel">{viewer === undefined ? "Checking access…" : "Administrator access required."}</p>;
   return <section className="reading broad stack">
     <Link className="text-link" href="/location">My location settings</Link>

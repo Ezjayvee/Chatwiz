@@ -6,6 +6,7 @@ import { displayDate, useResource, useAction } from "../lib/community";
 import { VenueMap } from "./venue-map";
 import { Feedback } from "./community";
 
+const monthLabel = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "Asia/Manila" });
 const answers = { GOING: "Going", MAYBE: "Maybe", NOT_GOING: "Not going" };
 type Answer = keyof typeof answers;
 type Guest = { answer: Answer; name: string | null; handle: string };
@@ -73,8 +74,8 @@ function Rsvp({ item, reload }: { item: EventItem; reload: () => void }) {
 export function EventCard({ item, reload }: { item: EventItem; reload: () => void }) {
   const open = !item.cancelledAt && Date.parse(item.startsAt) > Date.now();
   return <article className="surface stack">
-    <Link href={"/events/" + item.id} className="event-card">
-    <div className="event-date">{new Date(item.startsAt).toLocaleString("en-US", { month: "short", timeZone: "Asia/Manila" })}
+    <Link href={"/events/" + item.id} prefetch={false} className="event-card">
+    <div className="event-date">{monthLabel.format(new Date(item.startsAt))}
       <strong>{manilaTime(item.startsAt).slice(8, 10)}</strong></div>
     <div><div className="meta-row"><time>{displayDate(item.startsAt)}</time>
       {item.cancelledAt ? <strong className="error">Cancelled</strong> :

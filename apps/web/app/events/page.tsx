@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { EventEditor, EventCard, manilaTime, type EventItem } from "../../components/events";
 import { Feedback } from "../../components/community";
 import { Search } from "../../components/search";
@@ -14,7 +14,7 @@ function Calendar({ query }: { query: string }) {
   const [items, setItems] = useState<EventItem[]>();
   const [error, setError] = useState("");
   const [version, setVersion] = useState(0);
-  const reload = () => setVersion(value => value + 1);
+  const reload = useCallback(() => setVersion(value => value + 1), []);
   useWorkspaceUpdates(reload);
   useEffect(() => { setItems(undefined); }, [month, query]);
   const [year, number] = month.split("-").map(Number);
@@ -25,29 +25,34 @@ function Calendar({ query }: { query: string }) {
     setMonth(new Date(Date.UTC(year, number - 1 + amount, 1)).toISOString().slice(0, 7));
   };
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setError("");
     async function load() {
       const params = new URLSearchParams({ month, limit: "50" });
       if (query) params.set("q", query);
       const all: EventItem[] = [];
-      while (active) {
-        const page = await api<Page<EventItem>>("/events?" + params);
+      while (!signal.aborted) {
+        const page = await api<Page<EventItem>>("/events?" + params, "GET", undefined, signal);
         all.push(...page.items);
         if (!page.nextCursor) break;
         params.set("cursor", page.nextCursor);
       }
-      if (active) setItems(all);
+      if (!signal.aborted) setItems(all);
     }
-    void load().catch((error: Error) => { if (active) setError(error.message); });
-    return () => { active = false; };
+    void load().catch((error: Error) => { if (!signal.aborted) setError(error.message); });
+    return () => controller.abort();
   }, [month, query, version]);
-  const dates = new Map<string, EventItem[]>();
-  for (const item of items ?? []) {
-    const key = manilaTime(item.startsAt).slice(0, 10);
-    if (!dates.has(key)) dates.set(key, []);
-    dates.get(key)!.push(item);
-  }
+  const today = manilaTime(Date.now()).slice(0, 10);
+  const dates = useMemo(() => {
+    const byDay = new Map<string, EventItem[]>();
+    for (const item of items ?? []) {
+      const key = manilaTime(item.startsAt).slice(0, 10);
+      if (!byDay.has(key)) byDay.set(key, []);
+      byDay.get(key)!.push(item);
+    }
+    return byDay;
+  }, [items]);
   const show = day ? dates.get(day) ?? [] : items;
   return <>
     <div className="surface stack">
@@ -64,7 +69,7 @@ function Calendar({ query }: { query: string }) {
           const count = dates.get(date)?.length ?? 0;
           return <button key={date} style={i === 0 ? { gridColumnStart: first.getUTCDay() + 1 } : undefined}
             aria-label={date + ", " + count + " events"} aria-pressed={day === date}
-            aria-current={date === manilaTime(Date.now()).slice(0, 10) ? "date" : undefined}
+            aria-current={date === today ? "date" : undefined}
             onClick={() => setDay(day === date ? "" : date)}>{i + 1}{!!count && <small>{count}</small>}</button>;
         })}
       </div>}

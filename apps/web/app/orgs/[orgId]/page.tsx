@@ -33,14 +33,14 @@ export default function Directory() {
         const name = user.profile?.displayName?.trim() || user.handle;
         const self = id === result.data?.myMemberId;
         return <li key={id} className="directory-row">
-          <Link className="member-profile" href={"/users/" + user.handle}>
+          <Link className="member-profile" prefetch={false} href={"/users/" + user.handle}>
             <span className="initial" aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>
             <span>
               <strong>{name}{self && " (you)"}</strong>
               <span className="member-handle">@{user.handle}{role === "ADMIN" && " · Admin"}</span>
             </span>
           </Link>
-          {!self && <Link className="secondary" href={"/messages?to=" + user.handle} aria-label={"Message " + name + " @" + user.handle}>
+          {!self && <Link className="secondary" prefetch={false} href={"/messages?to=" + user.handle} aria-label={"Message " + name + " @" + user.handle}>
             <Icon name="Messages" /> Message
           </Link>}
         </li>;

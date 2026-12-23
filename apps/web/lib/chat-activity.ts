@@ -2,7 +2,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMessageInbox } from "../components/message-inbox";
 import { api } from "./api";
-import { workspaceSocket } from "./updates";
 
 type Peer = {
   handle: string; online: boolean; typingMs: number;
@@ -10,16 +9,16 @@ type Peer = {
 };
 
 export function useChatActivity(chatId: string, incoming?: string) {
-  const { reload: reloadUnread } = useMessageInbox();
+  const { reload: reloadUnread, socket } = useMessageInbox();
   const path = "/conversations/" + chatId + "/activity";
   const [peers, setPeers] = useState<Peer[]>([]);
   const [typing, setTyping] = useState<string[]>([]);
   const lastTyped = useRef(0);
   const target = useRef<HTMLElement>(null);
   useEffect(() => {
-    const socket = workspaceSocket();
     let sequence = 0;
     let expiry: number | undefined;
+    let queued: number | undefined;
     async function refresh() {
       if (document.hidden) return;
       const version = ++sequence;
@@ -37,21 +36,26 @@ export function useChatActivity(chatId: string, incoming?: string) {
       update();
     }
     function changed(event: { conversationId: string }) {
-      if (event.conversationId === chatId) void refresh();
+      if (event.conversationId !== chatId || queued !== undefined) return;
+      queued = window.setTimeout(() => {
+        queued = undefined;
+        void refresh();
+      }, 120);
     }
-    socket.on("chat:activity", changed);
-    socket.on("connect", refresh);
+    socket?.on("chat:activity", changed);
+    socket?.on("connect", refresh);
     document.addEventListener("visibilitychange", refresh);
     const timer = window.setInterval(refresh, 30_000);
     void refresh();
     return () => {
       sequence++;
+      window.clearTimeout(queued);
       window.clearTimeout(expiry);
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", refresh);
-      socket.off("chat:activity", changed).off("connect", refresh);
+      socket?.off("chat:activity", changed).off("connect", refresh);
     };
-  }, [path, chatId]);
+  }, [path, chatId, socket]);
 
   useEffect(() => {
     if (!incoming || !target.current) return;
